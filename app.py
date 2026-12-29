@@ -210,17 +210,28 @@ else:
     ])
 
 # ------------------------------------------
-# TAB 1: SCAN VEHICLE IMAGE (ANPR / OCR)
+# TAB 1: SCAN VEHICLE IMAGE (UPLOAD OR LIVE CAMERA)
 # ------------------------------------------
 with tab1:
     st.subheader("🔍 Automated License Plate Detection")
-    uploaded_file = st.file_uploader("Upload Vehicle Image", type=["jpg", "jpeg", "png"])
+    input_mode = st.radio(
+        "Select Input Source",
+        ["📁 Upload Image", "📷 Live Camera"],
+        horizontal=True
+    )
 
-    if uploaded_file is not None:
-        image = Image.open(uploaded_file).convert("RGB")
-        st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
+    image_source = None
+    if input_mode == "📁 Upload Image":
+        image_source = st.file_uploader("Upload Vehicle Image", type=["jpg", "jpeg", "png"])
+    else:
+        image_source = st.camera_input("Capture Vehicle Plate via Camera")
 
-        if st.button("Scan License Plate"):
+    if image_source is not None:
+        image = Image.open(image_source).convert("RGB")
+        if input_mode == "📁 Upload Image":
+            st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
+
+        if st.button("Scan License Plate", use_container_width=True):
             with st.spinner("Running OCR Engine..."):
                 img_np = np.array(image)
                 gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
@@ -258,8 +269,7 @@ with tab1:
                     else:
                         st.success("✅ Vehicle status clean (not found in wanted registry).")
                 else:
-                    st.warning("No license plate text detected. Try a clearer image.")
-
+                    st.warning("No license plate text detected. Try a clearer angle or better lighting.")
 # ------------------------------------------
 # TAB 2: REGISTER WANTED VEHICLE
 # ------------------------------------------
