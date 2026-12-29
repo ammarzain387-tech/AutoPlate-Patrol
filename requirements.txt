@@ -3,3 +3,4 @@ opencv-python-headless
 easyocr
 pandas
 numpy
+psycopg2-binary
