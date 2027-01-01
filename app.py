@@ -226,36 +226,6 @@ with tab1:
                     st.warning("No license plate text detected. Try a clearer angle or better lighting.")
 
 # ------------------------------------------
-# HELPER: ENSURE VEHICLE TABLE COLUMNS EXIST
-# ------------------------------------------
-def ensure_vehicle_columns(conn):
-    required_columns = [
-        ("vehicle_type", "TEXT"),
-        ("model", "TEXT"),
-        ("color", "TEXT"),
-        ("engine_no", "TEXT"),
-        ("chassis_no", "TEXT"),
-        ("owner_name", "TEXT"),
-        ("fir_number", "TEXT"),
-    ]
-    cur = conn.cursor()
-    if use_postgres():
-        for col_name, col_type in required_columns:
-            cur.execute(
-                f"ALTER TABLE stolen_vehicles ADD COLUMN IF NOT EXISTS {col_name} {col_type}"
-            )
-    else:
-        cur.execute("PRAGMA table_info(stolen_vehicles)")
-        existing_cols = {row[1] for row in cur.fetchall()}
-        for col_name, col_type in required_columns:
-            if col_name not in existing_cols:
-                cur.execute(
-                    f"ALTER TABLE stolen_vehicles ADD COLUMN {col_name} {col_type}"
-                )
-    conn.commit()
-
-
-# ------------------------------------------
 # TAB 2: REGISTER WANTED VEHICLE
 # ------------------------------------------
 with tab2:
@@ -278,39 +248,40 @@ with tab2:
                     "Other",
                 ],
             )
-            model = st.text_input("Vehicle Model (e.g., Honda CD 70, Suzuki Alto, Hino Truck)")
-            color = st.text_input("Color (e.g., Black, White, Silver, Red)")
+            vehicle_model = st.text_input("Vehicle Model (e.g., Honda CD 70, Suzuki Alto, Hino Truck)")
+            vehicle_color = st.text_input("Color (e.g., Black, White, Silver, Red)")
         with col2:
-            engine_no = st.text_input("Engine Number")
-            chassis_no = st.text_input("Chassis Number")
+            engine_number = st.text_input("Engine Number")
+            chassis_number = st.text_input("Chassis Number")
             owner_name = st.text_input("Owner Name")
-            fir_ref = st.text_input("FIR Reference")
+            fir_number = st.text_input("FIR Reference")
+            status = st.selectbox("Status", ["WANTED", "STOLEN", "RECOVERED"])
 
         submitted = st.form_submit_button("Register Vehicle", use_container_width=True)
         if submitted:
             clean_plate = plate_no.strip().upper()
-            if not clean_plate or not fir_ref.strip():
+            if not clean_plate or not fir_number.strip():
                 st.warning("Plate Number and FIR Reference are required.")
             else:
                 conn = get_db_connection()
+                cur = conn.cursor()
                 try:
-                    ensure_vehicle_columns(conn)
-                    cur = conn.cursor()
                     cur.execute(
                         f"""
                         INSERT INTO stolen_vehicles
-                        (plate_number, vehicle_type, model, color, engine_no, chassis_no, owner_name, fir_number)
-                        VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                        (plate_number, vehicle_type, vehicle_model, vehicle_color, engine_number, chassis_number, owner_name, fir_number, status)
+                        VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
                         """,
                         (
                             clean_plate,
                             vehicle_type,
-                            model.strip(),
-                            color.strip(),
-                            engine_no.strip(),
-                            chassis_no.strip(),
+                            vehicle_model.strip(),
+                            vehicle_color.strip(),
+                            engine_number.strip(),
+                            chassis_number.strip(),
                             owner_name.strip(),
-                            fir_ref.strip(),
+                            fir_number.strip(),
+                            status,
                         ),
                     )
                     conn.commit()
@@ -323,63 +294,3 @@ with tab2:
                         st.error(f"Database error: {e}")
                 finally:
                     conn.close()
-
-# ------------------------------------------
-# TAB 4: STAFF MANAGEMENT (ADMIN ONLY)
-# ------------------------------------------
-if st.session_state.role == "ADMIN":
-    with tab4:
-        st.subheader("👥 Staff Management")
-
-        with st.form("add_staff_form", clear_on_submit=True):
-            st.markdown("**Add New Staff Member**")
-            c1, c2 = st.columns(2)
-            with c1:
-                new_user = st.text_input("Username")
-                new_name = st.text_input("Full Name")
-                new_email = st.text_input("Email Address")
-            with c2:
-                new_belt = st.text_input("Belt / ID Number")
-                new_pass = st.text_input("Temporary Password", type="password")
-                new_role = st.selectbox("Role", ["STAFF", "ADMIN"])
-
-            add_btn = st.form_submit_button("Create Account", use_container_width=True)
-            if add_btn:
-                if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
-                    st.warning("Username, Email, Belt ID, and Password are required.")
-                else:
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    try:
-                        cur.execute(
-                            f"""
-                            INSERT INTO users (username, password, role, full_name, belt_number, email)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
-                            """,
-                            (
-                                new_user.strip(),
-                                hash_password(new_pass),
-                                new_role,
-                                new_name.strip(),
-                                new_belt.strip(),
-                                new_email.strip(),
-                            ),
-                        )
-                        conn.commit()
-                        st.success(f"Account **{new_user.strip()}** created successfully.")
-                    except Exception as e:
-                        conn.rollback()
-                        if is_unique_violation(e):
-                            st.error("This Username or Email already exists.")
-                        else:
-                            st.error(f"Database error: {e}")
-                    finally:
-                        conn.close()
-
-        st.markdown("---")
-        st.markdown("**Registered Staff Accounts**")
-        df_users = fetch_dataframe(
-            "SELECT id, username, full_name, email, role, belt_number FROM users ORDER BY id"
-        )
-        if not df_users.empty:
-            st.dataframe(df_users, use_container_width=True)
