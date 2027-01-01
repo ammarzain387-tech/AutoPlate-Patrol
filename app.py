@@ -246,7 +246,7 @@ with tab2:
         if submitted:
             clean_plate = plate_no.strip().upper()
             if not clean_plate or not fir_ref.strip():
-                st.warning("Plate Number aur FIR Reference zaroori hain.")
+                st.warning("Plate Number and FIR Reference are required.")
             else:
                 conn = get_db_connection()
                 cur = conn.cursor()
@@ -268,11 +268,11 @@ with tab2:
                         ),
                     )
                     conn.commit()
-                    st.success(f"Vehicle **{clean_plate}** registry mein add ho gayi!")
+                    st.success(f"Vehicle **{clean_plate}** has been added to the registry.")
                 except Exception as e:
                     conn.rollback()
                     if is_unique_violation(e):
-                        st.error("Yeh Plate Number pehle se registered hai.")
+                        st.error("This Plate Number is already registered.")
                     else:
                         st.error(f"Database error: {e}")
                 finally:
@@ -287,7 +287,7 @@ with tab3:
     df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
 
     if df_vehicles.empty:
-        st.info("Abhi registry mein koi vehicle record mojood nahi hai.")
+        st.info("No vehicle records found in the registry yet.")
     else:
         st.dataframe(df_vehicles, use_container_width=True)
         csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
@@ -298,6 +298,7 @@ with tab3:
             mime="text/csv",
             use_container_width=True,
         )
+
 
 # ------------------------------------------
 # TAB 4: STAFF MANAGEMENT (ADMIN ONLY)
@@ -321,7 +322,7 @@ if st.session_state.role == "ADMIN":
             add_btn = st.form_submit_button("Create Account", use_container_width=True)
             if add_btn:
                 if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
-                    st.warning("Username, Email, Belt ID, aur Password zaroori hain.")
+                    st.warning("Username, Email, Belt ID, and Password are required.")
                 else:
                     conn = get_db_connection()
                     cur = conn.cursor()
@@ -341,11 +342,11 @@ if st.session_state.role == "ADMIN":
                             ),
                         )
                         conn.commit()
-                        st.success(f"Account **{new_user.strip()}** ban gaya!")
+                        st.success(f"Account **{new_user.strip()}** created successfully.")
                     except Exception as e:
                         conn.rollback()
                         if is_unique_violation(e):
-                            st.error("Yeh Username ya Email pehle se mojood hai.")
+                            st.error("This Username or Email already exists.")
                         else:
                             st.error(f"Database error: {e}")
                     finally:
