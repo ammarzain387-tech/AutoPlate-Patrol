@@ -299,7 +299,6 @@ with tab3:
             use_container_width=True,
         )
 
-
 # ------------------------------------------
 # TAB 4: STAFF MANAGEMENT (ADMIN ONLY)
 # ------------------------------------------
@@ -313,23 +312,24 @@ if st.session_state.role == "ADMIN":
             with c1:
                 new_user = st.text_input("Username")
                 new_name = st.text_input("Full Name")
-                new_belt = st.text_input("Belt / ID Number")
+                new_email = st.text_input("Email Address")
             with c2:
+                new_belt = st.text_input("Belt / ID Number")
                 new_pass = st.text_input("Temporary Password", type="password")
                 new_role = st.selectbox("Role", ["STAFF", "ADMIN"])
 
             add_btn = st.form_submit_button("Create Account", use_container_width=True)
             if add_btn:
-                if not new_user.strip() or not new_pass or not new_belt.strip():
-                    st.warning("Username, Belt ID, aur Password zaroori hain.")
+                if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
+                    st.warning("Username, Email, Belt ID, aur Password zaroori hain.")
                 else:
                     conn = get_db_connection()
                     cur = conn.cursor()
                     try:
                         cur.execute(
                             f"""
-                            INSERT INTO users (username, password, role, full_name, belt_number)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                            INSERT INTO users (username, password, role, full_name, belt_number, email)
+                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
                             """,
                             (
                                 new_user.strip(),
@@ -337,6 +337,7 @@ if st.session_state.role == "ADMIN":
                                 new_role,
                                 new_name.strip(),
                                 new_belt.strip(),
+                                new_email.strip(),
                             ),
                         )
                         conn.commit()
@@ -344,7 +345,7 @@ if st.session_state.role == "ADMIN":
                     except Exception as e:
                         conn.rollback()
                         if is_unique_violation(e):
-                            st.error("Yeh Username pehle se mojood hai.")
+                            st.error("Yeh Username ya Email pehle se mojood hai.")
                         else:
                             st.error(f"Database error: {e}")
                     finally:
@@ -353,7 +354,7 @@ if st.session_state.role == "ADMIN":
         st.markdown("---")
         st.markdown("**Registered Staff Accounts**")
         df_users = fetch_dataframe(
-            "SELECT id, username, full_name, role, belt_number FROM users ORDER BY id"
+            "SELECT id, username, full_name, email, role, belt_number FROM users ORDER BY id"
         )
         if not df_users.empty:
             st.dataframe(df_users, use_container_width=True)
