@@ -65,7 +65,8 @@ st.markdown(
         border: 1px solid rgba(0, 212, 255, 0.35);
         box-shadow: 0 0 28px rgba(0, 212, 255, 0.12), inset 0 0 20px rgba(0, 212, 255, 0.05);
         overflow: hidden;
-        margin-bottom: 14px;
+        margin-bottom: 18px;
+        text-align: center;
     }
     .anpr-banner::before {
         content: "";
@@ -109,6 +110,41 @@ st.markdown(
         border: 1px solid rgba(0, 245, 212, 0.4);
     }
 
+    /* Centered login card header */
+    .login-header {
+        text-align: center;
+        margin-bottom: 10px;
+    }
+    .login-header h2 {
+        margin: 0;
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: #e6f1ff;
+        letter-spacing: 0.5px;
+    }
+    .login-header p {
+        margin: 4px 0 0 0;
+        font-size: 0.85rem;
+        color: #94a3b8;
+    }
+
+    /* Light-colored Forgot Password / Back link button */
+    div[data-testid="stButton"] button[kind="tertiary"] {
+        color: #b8dcff !important;
+        font-size: 0.9rem !important;
+        font-weight: 500 !important;
+        text-decoration: underline;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+    div[data-testid="stButton"] button[kind="tertiary"]:hover {
+        color: #ffffff !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        transform: none !important;
+    }
+
     /* Styled Tabs */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
@@ -135,13 +171,14 @@ st.markdown(
         background: rgba(11, 20, 40, 0.72);
         border: 1px solid rgba(0, 212, 255, 0.22);
         border-radius: 14px;
-        padding: 18px;
+        padding: 20px;
         backdrop-filter: blur(10px);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
 
     /* Glowing primary buttons */
-    .stButton > button, div[data-testid="stFormSubmitButton"] > button {
+    .stButton > button:not([kind="tertiary"]),
+    div[data-testid="stFormSubmitButton"] > button {
         background: linear-gradient(90deg, #0077b6, #00b4d8);
         color: #ffffff;
         border: 1px solid rgba(0, 212, 255, 0.5);
@@ -150,7 +187,8 @@ st.markdown(
         letter-spacing: 0.5px;
         transition: transform 0.15s ease, box-shadow 0.2s ease;
     }
-    .stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {
+    .stButton > button:not([kind="tertiary"]):hover,
+    div[data-testid="stFormSubmitButton"] > button:hover {
         box-shadow: 0 0 18px rgba(0, 212, 255, 0.55);
         transform: translateY(-1px);
         color: #ffffff;
@@ -209,70 +247,8 @@ if "logged_in" not in st.session_state:
     st.session_state.role = ""
     st.session_state.full_name = ""
 
-
-# ==========================================
-# SIDEBAR: ACCESS CONTROL
-# ==========================================
-with st.sidebar:
-    st.header("🔒 Access Control")
-    db_label = "PostgreSQL (Persistent)" if use_postgres() else "SQLite (Local/Ephemeral)"
-    st.caption(f"Database: {db_label}")
-
-    if not st.session_state.logged_in:
-        login_mode = st.radio("Select Option", ["Login", "Reset Password"])
-
-        if login_mode == "Login":
-            u_in = st.text_input("Username")
-            p_in = st.text_input("Password", type="password")
-            if st.button("Login", use_container_width=True):
-                conn = get_db_connection()
-                cur = conn.cursor()
-                cur.execute(
-                    f"SELECT username, role, full_name, password FROM users WHERE username = {ph()}",
-                    (u_in.strip(),),
-                )
-                user = cur.fetchone()
-                conn.close()
-
-                if user and user[3] == hash_password(p_in):
-                    st.session_state.logged_in = True
-                    st.session_state.username = user[0]
-                    st.session_state.role = user[1]
-                    st.session_state.full_name = user[2]
-                    st.rerun()
-                else:
-                    st.error("Invalid username or password.")
-        else:
-            st.subheader("Belt ID Verification")
-            r_user = st.text_input("Username", key="reset_u")
-            r_belt = st.text_input("Belt / ID Number", key="reset_b")
-            r_new_pass = st.text_input("New Password", type="password", key="reset_p")
-            if st.button("Update Password", use_container_width=True):
-                conn = get_db_connection()
-                cur = conn.cursor()
-                cur.execute(
-                    f"SELECT id FROM users WHERE username = {ph()} AND belt_number = {ph()}",
-                    (r_user.strip(), r_belt.strip()),
-                )
-                found = cur.fetchone()
-                if found and r_new_pass:
-                    cur.execute(
-                        f"UPDATE users SET password = {ph()} WHERE id = {ph()}",
-                        (hash_password(r_new_pass), found[0]),
-                    )
-                    conn.commit()
-                    st.success("Password updated! You can now log in.")
-                else:
-                    st.error("Invalid Username / Belt ID or empty password.")
-                conn.close()
-    else:
-        st.success(f"Logged in as: **{st.session_state.username}** ({st.session_state.role})")
-        if st.button("Logout", use_container_width=True):
-            st.session_state.logged_in = False
-            st.session_state.username = ""
-            st.session_state.role = ""
-            st.session_state.full_name = ""
-            st.rerun()
+if "auth_mode" not in st.session_state:
+    st.session_state.auth_mode = "login"
 
 
 # ==========================================
@@ -289,307 +265,108 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
+# ==========================================
+# CENTERED LOGIN & FORGOT PASSWORD SECTION
+# ==========================================
+db_label = "PostgreSQL (Persistent)" if use_postgres() else "SQLite (Local/Ephemeral)"
+
 if not st.session_state.logged_in:
-    st.info("Please log in from the sidebar to access the ANPR Command Center.")
+    _, center_col, _ = st.columns([1, 1.3, 1])
+
+    with center_col:
+        if st.session_state.auth_mode == "login":
+            with st.form("centered_login_form"):
+                st.markdown(
+                    """
+                    <div class="login-header">
+                        <h2>🔒 Officer Sign In</h2>
+                        <p>Enter your credentials to access the ANPR Command Center</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                u_in = st.text_input("Username / ID", placeholder="Enter your username")
+                p_in = st.text_input("Password", type="password", placeholder="Enter your password")
+                login_btn = st.form_submit_button("Login", use_container_width=True)
+
+                if login_btn:
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        f"SELECT username, role, full_name, password FROM users WHERE username = {ph()}",
+                        (u_in.strip(),),
+                    )
+                    user = cur.fetchone()
+                    conn.close()
+
+                    if user and user[3] == hash_password(p_in):
+                        st.session_state.logged_in = True
+                        st.session_state.username = user[0]
+                        st.session_state.role = user[1]
+                        st.session_state.full_name = user[2]
+                        st.session_state.auth_mode = "login"
+                        st.rerun()
+                    else:
+                        st.error("Invalid username or password.")
+
+            if st.button("Forgot Password?", type="tertiary", use_container_width=True):
+                st.session_state.auth_mode = "reset"
+                st.rerun()
+
+        else:
+            with st.form("centered_reset_form"):
+                st.markdown(
+                    """
+                    <div class="login-header">
+                        <h2>🔑 Reset Password</h2>
+                        <p>Verify your Username and Belt / ID Number</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                r_user = st.text_input("Username / ID", key="reset_u", placeholder="Enter your username")
+                r_belt = st.text_input("Belt / ID Number", key="reset_b", placeholder="Enter your belt number")
+                r_new_pass = st.text_input("New Password", type="password", key="reset_p", placeholder="Enter new password")
+                reset_btn = st.form_submit_button("Update Password", use_container_width=True)
+
+                if reset_btn:
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        f"SELECT id FROM users WHERE username = {ph()} AND belt_number = {ph()}",
+                        (r_user.strip(), r_belt.strip()),
+                    )
+                    found = cur.fetchone()
+                    if found and r_new_pass:
+                        cur.execute(
+                            f"UPDATE users SET password = {ph()} WHERE id = {ph()}",
+                            (hash_password(r_new_pass), found[0]),
+                        )
+                        conn.commit()
+                        st.success("Password updated! Return to login to sign in.")
+                    else:
+                        st.error("Invalid Username / Belt ID or empty password.")
+                    conn.close()
+
+            if st.button("← Back to Login", type="tertiary", use_container_width=True):
+                st.session_state.auth_mode = "login"
+                st.rerun()
+
+        st.markdown(
+            f"<p style='text-align:center; color:#64748b; font-size:0.78rem; margin-top:8px;'>Database: {db_label}</p>",
+            unsafe_allow_html=True,
+        )
+
     st.stop()
 
 
 # ==========================================
-# ROLE-BASED NAVIGATION TABS
+# SIDEBAR (SHOWN AFTER LOGIN)
 # ==========================================
-if st.session_state.role == "ADMIN":
-    tab_scan, tab_register, tab_audit, tab_staff = st.tabs([
-        "🔍 Scan Vehicle Image",
-        "📝 Register Wanted Vehicle",
-        "📊 Audit Reports",
-        "👥 Staff Management",
-    ])
-else:
-    tab_scan, tab_history = st.tabs([
-        "🔍 Scan Vehicle Image",
-        "🕒 My Search History",
-    ])
-
-
-# ------------------------------------------
-# TAB: SCAN VEHICLE IMAGE (ALL ROLES)
-# ------------------------------------------
-with tab_scan:
-    st.subheader("🔍 Automated License Plate Detection")
-    input_mode = st.radio(
-        "Select Input Source",
-        ["📁 Upload Image", "📷 Live Camera"],
-        horizontal=True,
-    )
-
-    image_source = None
-    if input_mode == "📁 Upload Image":
-        image_source = st.file_uploader("Upload Vehicle Image", type=["jpg", "jpeg", "png"])
-    else:
-        image_source = st.camera_input("Capture Vehicle Plate via Camera")
-
-    if image_source is not None:
-        image = Image.open(image_source).convert("RGB")
-        if input_mode == "📁 Upload Image":
-            st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
-
-        if st.button("Scan License Plate", use_container_width=True):
-            with st.spinner("Running OCR Engine..."):
-                img_np = np.array(image)
-                gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
-                results = reader.readtext(gray)
-
-                detected_texts = [res[1].upper().strip() for res in results if res[2] > 0.3]
-
-                if detected_texts:
-                    detected_text = " ".join(detected_texts)
-                    st.write(f"**Detected Text:** `{detected_text}`")
-
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    cur.execute(
-                        """
-                        SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
-                               engine_number, chassis_number, owner_name, fir_number, status
-                        FROM stolen_vehicles
-                        """
-                    )
-                    all_records = cur.fetchall()
-
-                    matched_record = None
-                    clean_detected = detected_text.replace(" ", "").replace("-", "")
-                    for rec in all_records:
-                        clean_plate = (rec[0] or "").upper().replace(" ", "").replace("-", "")
-                        if clean_plate and clean_plate in clean_detected:
-                            matched_record = rec
-                            break
-
-                    # Save scan history log
-                    logged_plate = matched_record[0] if matched_record else detected_text
-                    scan_status = (matched_record[8] or "WANTED") if matched_record else "NOT WANTED"
-                    scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-                    cur.execute(
-                        f"""
-                        INSERT INTO scan_logs (username, plate_number, status, scanned_at)
-                        VALUES ({ph()}, {ph()}, {ph()}, {ph()})
-                        """,
-                        (st.session_state.username, logged_plate, scan_status, scan_time),
-                    )
-                    conn.commit()
-                    conn.close()
-
-                    if matched_record:
-                        st.error("🚨 ALERT: STOLEN / WANTED VEHICLE DETECTED!")
-                        st.write(f"**Plate Number:** {matched_record[0]}")
-                        st.write(f"**Vehicle Type:** {matched_record[1] or 'N/A'}")
-                        st.write(f"**Model:** {matched_record[2] or 'N/A'}")
-                        st.write(f"**Color:** {matched_record[3] or 'N/A'}")
-                        st.write(f"**Engine No:** {matched_record[4] or 'N/A'}")
-                        st.write(f"**Chassis No:** {matched_record[5] or 'N/A'}")
-                        st.write(f"**Owner:** {matched_record[6] or 'N/A'}")
-                        st.write(f"**FIR Reference:** {matched_record[7] or 'N/A'}")
-                        st.write(f"**Status:** {matched_record[8] or 'WANTED'}")
-                    else:
-                        st.success("✅ Vehicle status clean (not found in wanted registry).")
-                else:
-                    st.warning("No license plate text detected. Try a clearer angle or better lighting.")
-
-
-# ------------------------------------------
-# STAFF ONLY: MY SEARCH HISTORY
-# ------------------------------------------
-if st.session_state.role != "ADMIN":
-    with tab_history:
-        st.subheader("🕒 My Vehicle Search History")
-        df_history = fetch_dataframe(
-            f"""
-            SELECT plate_number AS "Plate Number",
-                   status AS "Status",
-                   scanned_at AS "Date & Time"
-            FROM scan_logs
-            WHERE username = {ph()}
-            ORDER BY id DESC
-            """,
-            (st.session_state.username,),
-        )
-
-        if df_history.empty:
-            st.info("You have not scanned any vehicles yet.")
-        else:
-            total_checked = len(df_history)
-            total_not_wanted = int((df_history["Status"] == "NOT WANTED").sum())
-            total_wanted = total_checked - total_not_wanted
-
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Total Vehicles Checked", total_checked)
-            c2.metric("Wanted / Flagged", total_wanted)
-            c3.metric("Not Wanted (Clean)", total_not_wanted)
-
-            st.dataframe(df_history, use_container_width=True)
-
-
-# ------------------------------------------
-# ADMIN ONLY TABS
-# ------------------------------------------
-if st.session_state.role == "ADMIN":
-    # TAB: REGISTER WANTED VEHICLE
-    with tab_register:
-        st.subheader("📝 Register Wanted / Stolen Vehicle")
-        with st.form("register_vehicle_form", clear_on_submit=True):
-            col1, col2 = st.columns(2)
-            with col1:
-                plate_no = st.text_input("Plate Number (e.g., QWE-456)")
-                vehicle_type = st.selectbox(
-                    "Vehicle Type",
-                    [
-                        "Motorcycle",
-                        "Car",
-                        "Truck",
-                        "Bus",
-                        "SUV / Jeep",
-                        "Van / Hiace",
-                        "Rickshaw / Chingchi",
-                        "Tractor",
-                        "Other",
-                    ],
-                )
-                vehicle_model = st.text_input("Vehicle Model (e.g., Honda CD 70, Suzuki Alto, Hino Truck)")
-                vehicle_color = st.text_input("Color (e.g., Black, White, Silver, Red)")
-            with col2:
-                engine_number = st.text_input("Engine Number")
-                chassis_number = st.text_input("Chassis Number")
-                owner_name = st.text_input("Owner Name")
-                fir_number = st.text_input("FIR Reference")
-                status = st.selectbox("Status", ["WANTED", "STOLEN", "RECOVERED"])
-
-            submitted = st.form_submit_button("Register Vehicle", use_container_width=True)
-            if submitted:
-                clean_plate = plate_no.strip().upper()
-                if not clean_plate or not fir_number.strip():
-                    st.warning("Plate Number and FIR Reference are required.")
-                else:
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    try:
-                        cur.execute(
-                            f"""
-                            INSERT INTO stolen_vehicles
-                            (plate_number, vehicle_type, vehicle_model, vehicle_color,
-                             engine_number, chassis_number, owner_name, fir_number, status)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
-                            """,
-                            (
-                                clean_plate,
-                                vehicle_type,
-                                vehicle_model.strip(),
-                                vehicle_color.strip(),
-                                engine_number.strip(),
-                                chassis_number.strip(),
-                                owner_name.strip(),
-                                fir_number.strip(),
-                                status,
-                            ),
-                        )
-                        conn.commit()
-                        st.success(f"{vehicle_type} **{clean_plate}** has been registered successfully.")
-                    except Exception as e:
-                        conn.rollback()
-                        if is_unique_violation(e):
-                            st.error("This Plate Number is already registered.")
-                        else:
-                            st.error(f"Database error: {e}")
-                    finally:
-                        conn.close()
-
-    # TAB: AUDIT REPORTS
-    with tab_audit:
-        st.subheader("📊 Wanted Vehicle Registry & Audit Report")
-        df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
-
-        if df_vehicles.empty:
-            st.info("No vehicle records found in the registry yet.")
-        else:
-            st.dataframe(df_vehicles, use_container_width=True)
-            csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
-            st.download_button(
-                label="📥 Download Audit Report (CSV)",
-                data=csv_data,
-                file_name="autoplate_audit_report.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
-
-        st.markdown("---")
-        st.subheader("🕒 All Staff Scan Logs")
-        df_logs = fetch_dataframe(
-            """
-            SELECT id, username AS "Staff Username",
-                   plate_number AS "Plate Number",
-                   status AS "Status",
-                   scanned_at AS "Date & Time"
-            FROM scan_logs
-            ORDER BY id DESC
-            """
-        )
-        if df_logs.empty:
-            st.info("No vehicle scans have been logged yet.")
-        else:
-            st.dataframe(df_logs, use_container_width=True)
-
-    # TAB: STAFF MANAGEMENT
-    with tab_staff:
-        st.subheader("👥 Staff Management")
-
-        with st.form("add_staff_form", clear_on_submit=True):
-            st.markdown("**Add New Staff Member**")
-            c1, c2 = st.columns(2)
-            with c1:
-                new_user = st.text_input("Username")
-                new_name = st.text_input("Full Name")
-                new_email = st.text_input("Email Address")
-            with c2:
-                new_belt = st.text_input("Belt / ID Number")
-                new_pass = st.text_input("Temporary Password", type="password")
-                new_role = st.selectbox("Role", ["STAFF", "ADMIN"])
-
-            add_btn = st.form_submit_button("Create Account", use_container_width=True)
-            if add_btn:
-                if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
-                    st.warning("Username, Email, Belt ID, and Password are required.")
-                else:
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    try:
-                        cur.execute(
-                            f"""
-                            INSERT INTO users (username, password, role, full_name, belt_number, email)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
-                            """,
-                            (
-                                new_user.strip(),
-                                hash_password(new_pass),
-                                new_role,
-                                new_name.strip(),
-                                new_belt.strip(),
-                                new_email.strip(),
-                            ),
-                        )
-                        conn.commit()
-                        st.success(f"Account **{new_user.strip()}** created successfully.")
-                    except Exception as e:
-                        conn.rollback()
-                        if is_unique_violation(e):
-                            st.error("This Username or Email already exists.")
-                        else:
-                            st.error(f"Database error: {e}")
-                    finally:
-                        conn.close()
-
-        st.markdown("---")
-        st.markdown("**Registered Staff Accounts**")
-        df_users = fetch_dataframe(
-            "SELECT id, username, full_name, email, role, belt_number FROM users ORDER BY id"
-        )
-        if not df_users.empty:
-            st.dataframe(df_users, use_container_width=True)
+with st.sidebar:
+    st.header("🔒 Access Control")
+    st.caption(f"Database: {db_label}")
+    st.success(f"Logged in as: **{st.session_state.username}** ({st.session_state.role})")
+    if st.button("Logout", use_container_width=True):
+        st.session_state.
