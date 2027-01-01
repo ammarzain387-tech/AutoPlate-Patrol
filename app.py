@@ -267,7 +267,36 @@ def send_otp_email(to_email: str, otp_code: str):
         return False, f"Brevo error ({resp.status_code}): {resp.text}"
     except Exception as e:
         return False, f"Failed to send email: {e}"
+def send_username_email(to_email: str, username: str):
+    api_key, sender_email = get_brevo_credentials()
+    if not api_key or not sender_email:
+        return False, "Brevo is not configured. Add BREVO_API_KEY and BREVO_SENDER_EMAIL to Streamlit Secrets."
 
+    url = "https://api.brevo.com/v3/smtp/email"
+    headers = {
+        "accept": "application/json",
+        "api-key": api_key.strip(),
+        "content-type": "application/json",
+    }
+    payload = {
+        "sender": {"name": "AutoPlate Patrol", "email": sender_email.strip()},
+        "to": [{"email": to_email}],
+        "subject": "AutoPlate Patrol — Username Recovery",
+        "textContent": (
+            f"Hello,\n\n"
+            f"You requested your username for AutoPlate Patrol.\n\n"
+            f"Your registered username is: {username}\n\n"
+            f"If you did not request this, please ignore this email.\n"
+        ),
+    }
+
+    try:
+        resp = requests.post(url, headers=headers, json=payload, timeout=15)
+        if resp.status_code in (200, 201, 202):
+            return True, "Username sent to your email."
+        return False, f"Brevo error ({resp.status_code}): {resp.text}"
+    except Exception as e:
+        return False, f"Failed to send email: {e}"
 
 def issue_and_send_otp(email: str):
     otp_code = f"{random.randint(100000, 999999)}"
@@ -416,9 +445,57 @@ if not st.session_state.logged_in:
                     else:
                         st.error("Invalid username or password.")
 
-            if st.button("Forgot Password?", type="tertiary", use_container_width=True):
-                st.session_state.auth_mode = "reset"
-                st.session_state.otp_step = "email"
+            col_fp, col_fu = st.columns(2)
+            with col_fp:
+                if st.button("Forgot Password?", type="tertiary", use_container_width=True):
+                    st.session_state.auth_mode = "reset"
+                    st.session_state.otp_step = "email"
+                    st.rerun()
+            with col_fu:
+                if st.button("Forgot Username?", type="tertiary", use_container_width=True):
+                    st.session_state.auth_mode = "forgot_username"
+                    st.rerun()
+
+        elif st.session_state.auth_mode == "forgot_username":
+            with st.form("forgot_username_form"):
+                st.markdown(
+                    """
+                    <div class="login-header">
+                        <h2>🆔 Recover Username</h2>
+                        <p>Enter your registered email to receive your username</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                fu_email = st.text_input("Registered Email", placeholder="officer@example.com")
+                fu_btn = st.form_submit_button("Send Username", use_container_width=True)
+
+                if fu_btn:
+                    clean_email = fu_email.strip().lower()
+                    if not clean_email:
+                        st.warning("Please enter your email address.")
+                    else:
+                        conn = get_db_connection()
+                        cur = conn.cursor()
+                        cur.execute(
+                            f"SELECT username FROM users WHERE LOWER(email) = {ph()}",
+                            (clean_email,),
+                        )
+                        found_user = cur.fetchone()
+                        conn.close()
+
+                        if not found_user:
+                            st.error("No account found with this email address.")
+                        else:
+                            with st.spinner("Sending username to your email..."):
+                                sent, msg = send_username_email(clean_email, found_user[0])
+                            if sent:
+                                st.success("Your username has been sent to your registered email.")
+                            else:
+                                st.error(msg)
+
+            if st.button("← Back to Login", type="tertiary", use_container_width=True):
+                st.session_state.auth_mode = "login"
                 st.rerun()
 
         else:
