@@ -45,6 +45,7 @@ def init_db(hash_password_fn):
             CREATE TABLE IF NOT EXISTS stolen_vehicles (
                 id SERIAL PRIMARY KEY,
                 plate_number TEXT UNIQUE NOT NULL,
+                vehicle_type TEXT,
                 vehicle_model TEXT,
                 vehicle_color TEXT,
                 engine_number TEXT,
@@ -54,6 +55,10 @@ def init_db(hash_password_fn):
                 status TEXT DEFAULT 'WANTED'
             )
         """)
+        cur.execute(
+            "ALTER TABLE stolen_vehicles ADD COLUMN IF NOT EXISTS vehicle_type TEXT"
+        )
+
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
@@ -65,24 +70,29 @@ def init_db(hash_password_fn):
                 role TEXT DEFAULT 'STAFF'
             )
         """)
+
         cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
         if not cur.fetchone():
-            cur.execute("""
+            cur.execute(
+                """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
                 VALUES (%s, %s, %s, %s, %s, %s)
-            """, (
-                "System Administrator",
-                "ADM-001",
-                "admin@autoplate.com",
-                "admin",
-                hash_password_fn("Admin@123"),
-                "ADMIN",
-            ))
+                """,
+                (
+                    "System Administrator",
+                    "ADM-001",
+                    "admin@autoplate.com",
+                    "admin",
+                    hash_password_fn("Admin@123"),
+                    "ADMIN",
+                ),
+            )
     else:
         cur.execute("""
             CREATE TABLE IF NOT EXISTS stolen_vehicles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 plate_number TEXT UNIQUE NOT NULL,
+                vehicle_type TEXT,
                 vehicle_model TEXT,
                 vehicle_color TEXT,
                 engine_number TEXT,
@@ -92,6 +102,11 @@ def init_db(hash_password_fn):
                 status TEXT DEFAULT 'WANTED'
             )
         """)
+        cur.execute("PRAGMA table_info(stolen_vehicles)")
+        existing_cols = {row[1] for row in cur.fetchall()}
+        if "vehicle_type" not in existing_cols:
+            cur.execute("ALTER TABLE stolen_vehicles ADD COLUMN vehicle_type TEXT")
+
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,19 +118,23 @@ def init_db(hash_password_fn):
                 role TEXT DEFAULT 'STAFF'
             )
         """)
+
         cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
         if not cur.fetchone():
-            cur.execute("""
+            cur.execute(
+                """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
                 VALUES (?, ?, ?, ?, ?, ?)
-            """, (
-                "System Administrator",
-                "ADM-001",
-                "admin@autoplate.com",
-                "admin",
-                hash_password_fn("Admin@123"),
-                "ADMIN",
-            ))
+                """,
+                (
+                    "System Administrator",
+                    "ADM-001",
+                    "admin@autoplate.com",
+                    "admin",
+                    hash_password_fn("Admin@123"),
+                    "ADMIN",
+                ),
+            )
 
     conn.commit()
     conn.close()
