@@ -1,15 +1,14 @@
 import hashlib
 import os
 import random
-import smtplib
 import time
 from datetime import datetime
-from email.message import EmailMessage
 
 import cv2
 import easyocr
 import numpy as np
 import pandas as pd
+import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image
@@ -203,7 +202,7 @@ st.markdown(
 
 
 # ==========================================
-# SECURITY, DATABASE & EMAIL OTP HELPERS
+# SECURITY, DATABASE & BREVO OTP HELPERS
 # ==========================================
 OTP_RESEND_COOLDOWN = 60
 OTP_EXPIRY_SECONDS = 600
@@ -223,51 +222,51 @@ def fetch_dataframe(query: str, params=()):
     return pd.DataFrame(rows, columns=columns)
 
 
-def get_smtp_credentials():
-    smtp_email = st.secrets["SMTP_EMAIL"] if "SMTP_EMAIL" in st.secrets else os.getenv("SMTP_EMAIL")
-    smtp_pass = (
-        st.secrets["SMTP_APP_PASSWORD"]
-        if "SMTP_APP_PASSWORD" in st.secrets
-        else os.getenv("SMTP_APP_PASSWORD")
+def get_brevo_credentials():
+    api_key = (
+        st.secrets["BREVO_API_KEY"]
+        if "BREVO_API_KEY" in st.secrets
+        else os.getenv("BREVO_API_KEY")
     )
-    return smtp_email, smtp_pass
+    sender_email = (
+        st.secrets["BREVO_SENDER_EMAIL"]
+        if "BREVO_SENDER_EMAIL" in st.secrets
+        else os.getenv("BREVO_SENDER_EMAIL")
+    )
+    return api_key, sender_email
 
 
 def send_otp_email(to_email: str, otp_code: str):
-    smtp_email, smtp_pass = get_smtp_credentials()
-    if not smtp_email or not smtp_pass:
-        return False, "SMTP is not configured. Add SMTP_EMAIL and SMTP_APP_PASSWORD to Streamlit Secrets."
+    api_key, sender_email = get_brevo_credentials()
+    if not api_key or not sender_email:
+        return False, "Brevo is not configured. Add BREVO_API_KEY and BREVO_SENDER_EMAIL to Streamlit Secrets."
 
-    smtp_email = smtp_email.strip()
-    smtp_pass = smtp_pass.replace(" ", "").strip()
+    url = "https://api.brevo.com/v3/smtp/email"
+    headers = {
+        "accept": "application/json",
+        "api-key": api_key.strip(),
+        "content-type": "application/json",
+    }
+    payload = {
+        "sender": {"name": "AutoPlate Patrol", "email": sender_email.strip()},
+        "to": [{"email": to_email}],
+        "subject": "AutoPlate Patrol — Password Reset OTP",
+        "textContent": (
+            f"Hello,\n\n"
+            f"Your One-Time Password (OTP) to reset your AutoPlate Patrol account password is:\n\n"
+            f"    {otp_code}\n\n"
+            f"This code is valid for 10 minutes. Do not share it with anyone.\n\n"
+            f"If you did not request a password reset, please ignore this email.\n"
+        ),
+    }
 
-    msg = EmailMessage()
-    msg["Subject"] = "AutoPlate Patrol — Password Reset OTP"
-    msg["From"] = smtp_email
-    msg["To"] = to_email
-    msg.set_content(
-        f"Hello,\n\n"
-        f"Your One-Time Password (OTP) to reset your AutoPlate Patrol account password is:\n\n"
-        f"    {otp_code}\n\n"
-        f"This code is valid for 10 minutes. Do not share it with anyone.\n\n"
-        f"If you did not request a password reset, please ignore this email.\n"
-    )
     try:
-        with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(smtp_email, smtp_pass)
-            server.send_message(msg)
-        return True, "OTP sent successfully."
-    except Exception:
-        try:
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
-                server.login(smtp_email, smtp_pass)
-                server.send_message(msg)
+        resp = requests.post(url, headers=headers, json=payload, timeout=15)
+        if resp.status_code in (200, 201, 202):
             return True, "OTP sent successfully."
-        except Exception as e:
-            return False, f"Failed to send email: {e}"
+        return False, f"Brevo error ({resp.status_code}): {resp.text}"
+    except Exception as e:
+        return False, f"Failed to send email: {e}"
 
 
 def issue_and_send_otp(email: str):
@@ -363,7 +362,7 @@ if "otp_sent_at" not in st.session_state:
 st.markdown(
     """
     <div class="anpr-banner">
-        <div class="anpr-title">🚔 AUTOPLATE PATROL — ANPR COMMAND CENTER</div>
+    <div class="anpr-title">🚔 AUTOPLATE PATROL — ANPR COMMAND CENTER</div>
         <div class="anpr-subtitle">AUTOMATED STOLEN &amp; WANTED VEHICLE RECOGNITION SYSTEM</div>
         <div class="anpr-badge">● LIVE SYSTEM ONLINE &nbsp;|&nbsp; REAL-TIME OCR ENGINE</div>
     </div>
@@ -373,7 +372,7 @@ st.markdown(
 
 
 # ==========================================
-# CENTERED LOGIN & FORGOT PASSWORD (EMAIL OTP)
+# CENTERED LOGIN & FORGOT PASSWORD (BREVO OTP)
 # ==========================================
 db_label = "PostgreSQL (Persistent)" if use_postgres() else "SQLite (Local/Ephemeral)"
 
