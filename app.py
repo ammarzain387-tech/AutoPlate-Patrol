@@ -951,3 +951,76 @@ if st.session_state.role == "ADMIN":
         )
         if not df_users.empty:
             st.dataframe(df_users, use_container_width=True)
+            st.markdown("---")
+        st.markdown("**✏️ Edit / Update Account Info (Admin & Staff)**")
+        if not df_users.empty:
+            user_list = df_users["username"].tolist()
+            selected_username = st.selectbox("Select User to Edit", user_list)
+            selected_row = df_users[df_users["username"] == selected_username].iloc[0]
+
+            with st.form("edit_user_form"):
+                ec1, ec2 = st.columns(2)
+                with ec1:
+                    edit_name = st.text_input("Full Name", value=str(selected_row["full_name"] or ""))
+                    edit_email = st.text_input("Email Address", value=str(selected_row["email"] or ""))
+                with ec2:
+                    edit_belt = st.text_input("Belt / ID Number", value=str(selected_row["belt_number"] or ""))
+                    current_role = selected_row["role"] if selected_row["role"] in ["STAFF", "ADMIN"] else "STAFF"
+                    edit_role = st.selectbox("Role", ["STAFF", "ADMIN"], index=0 if current_role == "STAFF" else 1)
+
+                edit_pass = st.text_input(
+                    "New Password (optional — leave blank to keep current)",
+                    type="password",
+                )
+                update_btn = st.form_submit_button("Update Account", use_container_width=True)
+
+                if update_btn:
+                    if not edit_name.strip() or not edit_email.strip() or not edit_belt.strip():
+                        st.warning("Full Name, Email, and Belt / ID Number are required.")
+                    else:
+                        conn = get_db_connection()
+                        cur = conn.cursor()
+                        try:
+                            if edit_pass:
+                                cur.execute(
+                                    f"""
+                                    UPDATE users
+                                    SET full_name = {ph()}, email = {ph()}, belt_number = {ph()},
+                                        role = {ph()}, password = {ph()}
+                                    WHERE id = {ph()}
+                                    """,
+                                    (
+                                        edit_name.strip(),
+                                        edit_email.strip().lower(),
+                                        edit_belt.strip(),
+                                        edit_role,
+                                        hash_password(edit_pass),
+                                        int(selected_row["id"]),
+                                    ),
+                                )
+                            else:
+                                cur.execute(
+                                    f"""
+                                    UPDATE users
+                                    SET full_name = {ph()}, email = {ph()}, belt_number = {ph()}, role = {ph()}
+                                    WHERE id = {ph()}
+                                    """,
+                                    (
+                                        edit_name.strip(),
+                                        edit_email.strip().lower(),
+                                        edit_belt.strip(),
+                                        edit_role,
+                                        int(selected_row["id"]),
+                                    ),
+                                )
+                            conn.commit()
+                            st.success(f"Account **{selected_username}** updated successfully.")
+                        except Exception as e:
+                            conn.rollback()
+                            if is_unique_violation(e):
+                                st.error("This Email Address is already used by another account.")
+                            else:
+                                st.error(f"Database error: {e}")
+                        finally:
+                            conn.close()
+            
