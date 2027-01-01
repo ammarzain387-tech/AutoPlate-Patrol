@@ -364,9 +364,10 @@ if not st.session_state.logged_in:
 # ==========================================
 # SIDEBAR (SHOWN AFTER LOGIN)
 # ==========================================
-with st.sidebar:
-    st.header("🔒 Access Control")
-    st.caption(f"Database: {db_label}")
-    st.success(f"Logged in as: **{st.session_state.username}** ({st.session_state.role})")
-    if st.button("Logout", use_container_width=True):
-        st.session_state.
+if st.button("Logout", use_container_width=True):
+        st.session_state.logged_in = False
+        st.session_state.username = ""
+        st.session_state.role = ""
+        st.session_state.full_name = ""
+        st.session_state.auth_mode = "login"
+        st.rerun()
