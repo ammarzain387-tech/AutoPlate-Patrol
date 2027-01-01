@@ -631,7 +631,7 @@ with tab_scan:
     else:
         image_source = st.camera_input("Capture Vehicle Plate via Camera")
 
-   if image_source is not None:
+    if image_source is not None:
         image = Image.open(image_source).convert("RGB")
         if input_mode == "📁 Upload Image":
             st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
