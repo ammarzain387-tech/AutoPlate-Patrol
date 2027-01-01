@@ -71,6 +71,16 @@ def init_db(hash_password_fn):
             )
         """)
 
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS scan_logs (
+                id SERIAL PRIMARY KEY,
+                username TEXT NOT NULL,
+                plate_number TEXT NOT NULL,
+                status TEXT NOT NULL,
+                scanned_at TEXT NOT NULL
+            )
+        """)
+
         cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
         if not cur.fetchone():
             cur.execute(
@@ -116,6 +126,16 @@ def init_db(hash_password_fn):
                 username TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
                 role TEXT DEFAULT 'STAFF'
+            )
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS scan_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                plate_number TEXT NOT NULL,
+                status TEXT NOT NULL,
+                scanned_at TEXT NOT NULL
             )
         """)
 
