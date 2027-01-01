@@ -284,4 +284,4 @@ def send_otp_email(to_email: str, otp_code: str):
 
 
 def issue_and_send_otp(email: str):
-    otp_code = f"{random.randint(1000
+    otp_code = f"{random.randint(100000, 999999)}"
