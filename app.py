@@ -226,6 +226,36 @@ with tab1:
                     st.warning("No license plate text detected. Try a clearer angle or better lighting.")
 
 # ------------------------------------------
+# HELPER: ENSURE VEHICLE TABLE COLUMNS EXIST
+# ------------------------------------------
+def ensure_vehicle_columns(conn):
+    required_columns = [
+        ("vehicle_type", "TEXT"),
+        ("model", "TEXT"),
+        ("color", "TEXT"),
+        ("engine_no", "TEXT"),
+        ("chassis_no", "TEXT"),
+        ("owner_name", "TEXT"),
+        ("fir_number", "TEXT"),
+    ]
+    cur = conn.cursor()
+    if use_postgres():
+        for col_name, col_type in required_columns:
+            cur.execute(
+                f"ALTER TABLE stolen_vehicles ADD COLUMN IF NOT EXISTS {col_name} {col_type}"
+            )
+    else:
+        cur.execute("PRAGMA table_info(stolen_vehicles)")
+        existing_cols = {row[1] for row in cur.fetchall()}
+        for col_name, col_type in required_columns:
+            if col_name not in existing_cols:
+                cur.execute(
+                    f"ALTER TABLE stolen_vehicles ADD COLUMN {col_name} {col_type}"
+                )
+    conn.commit()
+
+
+# ------------------------------------------
 # TAB 2: REGISTER WANTED VEHICLE
 # ------------------------------------------
 with tab2:
@@ -233,11 +263,25 @@ with tab2:
     with st.form("register_vehicle_form", clear_on_submit=True):
         col1, col2 = st.columns(2)
         with col1:
-            plate_no = st.text_input("Plate Number (e.g. QWE-456)")
-            model = st.text_input("Vehicle Model")
-            color = st.text_input("Color")
-            engine_no = st.text_input("Engine Number")
+            plate_no = st.text_input("Plate Number (e.g., QWE-456)")
+            vehicle_type = st.selectbox(
+                "Vehicle Type",
+                [
+                    "Motorcycle",
+                    "Car",
+                    "Truck",
+                    "Bus",
+                    "SUV / Jeep",
+                    "Van / Hiace",
+                    "Rickshaw / Chingchi",
+                    "Tractor",
+                    "Other",
+                ],
+            )
+            model = st.text_input("Vehicle Model (e.g., Honda CD 70, Suzuki Alto, Hino Truck)")
+            color = st.text_input("Color (e.g., Black, White, Silver, Red)")
         with col2:
+            engine_no = st.text_input("Engine Number")
             chassis_no = st.text_input("Chassis Number")
             owner_name = st.text_input("Owner Name")
             fir_ref = st.text_input("FIR Reference")
@@ -249,16 +293,18 @@ with tab2:
                 st.warning("Plate Number and FIR Reference are required.")
             else:
                 conn = get_db_connection()
-                cur = conn.cursor()
                 try:
+                    ensure_vehicle_columns(conn)
+                    cur = conn.cursor()
                     cur.execute(
                         f"""
                         INSERT INTO stolen_vehicles
-                        (plate_number, model, color, engine_no, chassis_no, owner_name, fir_number)
-                        VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                        (plate_number, vehicle_type, model, color, engine_no, chassis_no, owner_name, fir_number)
+                        VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
                         """,
                         (
                             clean_plate,
+                            vehicle_type,
                             model.strip(),
                             color.strip(),
                             engine_no.strip(),
@@ -268,7 +314,7 @@ with tab2:
                         ),
                     )
                     conn.commit()
-                    st.success(f"Vehicle **{clean_plate}** has been added to the registry.")
+                    st.success(f"{vehicle_type} **{clean_plate}** has been registered successfully.")
                 except Exception as e:
                     conn.rollback()
                     if is_unique_violation(e):
@@ -277,28 +323,6 @@ with tab2:
                         st.error(f"Database error: {e}")
                 finally:
                     conn.close()
-
-
-# ------------------------------------------
-# TAB 3: AUDIT REPORTS
-# ------------------------------------------
-with tab3:
-    st.subheader("📊 Wanted Vehicle Registry & Audit Report")
-    df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
-
-    if df_vehicles.empty:
-        st.info("No vehicle records found in the registry yet.")
-    else:
-        st.dataframe(df_vehicles, use_container_width=True)
-        csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            label="📥 Download Audit Report (CSV)",
-            data=csv_data,
-            file_name="autoplate_audit_report.csv",
-            mime="text/csv",
-            use_container_width=True,
-        )
-
 
 # ------------------------------------------
 # TAB 4: STAFF MANAGEMENT (ADMIN ONLY)
