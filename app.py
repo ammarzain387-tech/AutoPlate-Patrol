@@ -37,7 +37,6 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Deep cyber-command background with subtle tactical grid + radial glow */
     .stApp {
         background:
             radial-gradient(circle at 12% 18%, rgba(0, 212, 255, 0.14), transparent 32%),
@@ -50,19 +49,16 @@ st.markdown(
         color: #e6f1ff;
     }
 
-    /* Sidebar glass panel */
     section[data-testid="stSidebar"] {
         background: rgba(8, 14, 28, 0.88) !important;
         backdrop-filter: blur(14px);
         border-right: 1px solid rgba(0, 212, 255, 0.22);
     }
 
-    /* Top header bar transparent */
     header[data-testid="stHeader"] {
         background: transparent !important;
     }
 
-    /* Glassmorphism Command Banner */
     .anpr-banner {
         position: relative;
         padding: 24px 28px;
@@ -116,7 +112,6 @@ st.markdown(
         border: 1px solid rgba(0, 245, 212, 0.4);
     }
 
-    /* Centered login card header */
     .login-header {
         text-align: center;
         margin-bottom: 10px;
@@ -134,7 +129,6 @@ st.markdown(
         color: #94a3b8;
     }
 
-    /* Light-colored Forgot Password / Back link button */
     div[data-testid="stButton"] button[kind="tertiary"] {
         color: #b8dcff !important;
         font-size: 0.9rem !important;
@@ -151,7 +145,6 @@ st.markdown(
         transform: none !important;
     }
 
-    /* Styled Tabs */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
         background: rgba(10, 18, 36, 0.65);
@@ -172,7 +165,6 @@ st.markdown(
         border: 1px solid rgba(0, 212, 255, 0.55) !important;
     }
 
-    /* Glass cards for forms & metrics */
     div[data-testid="stForm"], div[data-testid="stMetric"] {
         background: rgba(11, 20, 40, 0.72);
         border: 1px solid rgba(0, 212, 255, 0.22);
@@ -182,7 +174,6 @@ st.markdown(
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
 
-    /* Glowing primary buttons */
     .stButton > button:not([kind="tertiary"]),
     div[data-testid="stFormSubmitButton"] > button {
         background: linear-gradient(90deg, #0077b6, #00b4d8);
@@ -200,7 +191,6 @@ st.markdown(
         color: #ffffff;
     }
 
-    /* Crisp dark dataframe border */
     div[data-testid="stDataFrame"] {
         border: 1px solid rgba(0, 212, 255, 0.25);
         border-radius: 12px;
@@ -215,8 +205,8 @@ st.markdown(
 # ==========================================
 # SECURITY, DATABASE & EMAIL OTP HELPERS
 # ==========================================
-OTP_RESEND_COOLDOWN = 60      # 1 minute resend timer
-OTP_EXPIRY_SECONDS = 600      # 10 minutes validity
+OTP_RESEND_COOLDOWN = 60
+OTP_EXPIRY_SECONDS = 600
 
 
 def hash_password(password: str) -> str:
@@ -262,9 +252,7 @@ def send_otp_email(to_email: str, otp_code: str):
         f"This code is valid for 10 minutes. Do not share it with anyone.\n\n"
         f"If you did not request a password reset, please ignore this email.\n"
     )
-
     try:
-        # Try Port 587 (STARTTLS) first — works better on Streamlit Cloud
         with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
             server.ehlo()
             server.starttls()
@@ -274,7 +262,6 @@ def send_otp_email(to_email: str, otp_code: str):
         return True, "OTP sent successfully."
     except Exception:
         try:
-            # Fallback to Port 465 (SSL)
             with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
                 server.login(smtp_email, smtp_pass)
                 server.send_message(msg)
@@ -334,7 +321,6 @@ def render_resend_countdown(remaining_seconds: int):
     )
 
 
-# Initialize database once
 init_db(hash_password)
 
 
@@ -437,7 +423,6 @@ if not st.session_state.logged_in:
                 st.rerun()
 
         else:
-            # STEP 1: SEND OTP TO REGISTERED EMAIL
             if st.session_state.otp_step == "email":
                 with st.form("send_otp_form"):
                     st.markdown(
@@ -479,7 +464,6 @@ if not st.session_state.logged_in:
                                 else:
                                     st.error(msg)
 
-            # STEP 2: VERIFY OTP, 1-MIN RESEND TIMER & UPDATE PASSWORD
             else:
                 with st.form("verify_otp_form"):
                     st.markdown(
@@ -539,7 +523,6 @@ if not st.session_state.logged_in:
                                 st.session_state.otp_sent_at = 0
                             conn.close()
 
-                # 1-minute live countdown + Resend OTP button
                 elapsed = int(time.time()) - int(st.session_state.otp_sent_at)
                 remaining = max(0, OTP_RESEND_COOLDOWN - elapsed)
                 render_resend_countdown(remaining)
@@ -637,3 +620,258 @@ with tab_scan:
             st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
 
         if st.button("Scan License Plate", use_container_width=True):
+            with st.spinner("Running OCR Engine..."):
+                img_np = np.array(image)
+                gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+                results = reader.readtext(gray)
+
+                detected_texts = [res[1].upper().strip() for res in results if res[2] > 0.3]
+
+                if detected_texts:
+                    detected_text = " ".join(detected_texts)
+                    st.write(f"**Detected Text:** `{detected_text}`")
+
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        """
+                        SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
+                               engine_number, chassis_number, owner_name, fir_number, status
+                        FROM stolen_vehicles
+                        """
+                    )
+                    all_records = cur.fetchall()
+
+                    matched_record = None
+                    clean_detected = detected_text.replace(" ", "").replace("-", "")
+                    for rec in all_records:
+                        clean_plate = (rec[0] or "").upper().replace(" ", "").replace("-", "")
+                        if clean_plate and clean_plate in clean_detected:
+                            matched_record = rec
+                            break
+
+                    logged_plate = matched_record[0] if matched_record else detected_text
+                    scan_status = (matched_record[8] or "WANTED") if matched_record else "NOT WANTED"
+                    scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+                    cur.execute(
+                        f"""
+                        INSERT INTO scan_logs (username, plate_number, status, scanned_at)
+                        VALUES ({ph()}, {ph()}, {ph()}, {ph()})
+                        """,
+                        (st.session_state.username, logged_plate, scan_status, scan_time),
+                    )
+                    conn.commit()
+                    conn.close()
+
+                    if matched_record:
+                        st.error("🚨 ALERT: STOLEN / WANTED VEHICLE DETECTED!")
+                        st.write(f"**Plate Number:** {matched_record[0]}")
+                        st.write(f"**Vehicle Type:** {matched_record[1] or 'N/A'}")
+                        st.write(f"**Model:** {matched_record[2] or 'N/A'}")
+                        st.write(f"**Color:** {matched_record[3] or 'N/A'}")
+                        st.write(f"**Engine No:** {matched_record[4] or 'N/A'}")
+                        st.write(f"**Chassis No:** {matched_record[5] or 'N/A'}")
+                        st.write(f"**Owner:** {matched_record[6] or 'N/A'}")
+                        st.write(f"**FIR Reference:** {matched_record[7] or 'N/A'}")
+                        st.write(f"**Status:** {matched_record[8] or 'WANTED'}")
+                    else:
+                        st.success("✅ Vehicle status clean (not found in wanted registry).")
+                else:
+                    st.warning("No license plate text detected. Try a clearer angle or better lighting.")
+
+
+# ------------------------------------------
+# STAFF ONLY: MY SEARCH HISTORY
+# ------------------------------------------
+if st.session_state.role != "ADMIN":
+    with tab_history:
+        st.subheader("🕒 My Vehicle Search History")
+        df_history = fetch_dataframe(
+            f"""
+            SELECT plate_number AS "Plate Number",
+                   status AS "Status",
+                   scanned_at AS "Date & Time"
+            FROM scan_logs
+            WHERE username = {ph()}
+            ORDER BY id DESC
+            """,
+            (st.session_state.username,),
+        )
+
+        if df_history.empty:
+            st.info("You have not scanned any vehicles yet.")
+        else:
+            total_checked = len(df_history)
+            total_not_wanted = int((df_history["Status"] == "NOT WANTED").sum())
+            total_wanted = total_checked - total_not_wanted
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Total Vehicles Checked", total_checked)
+            c2.metric("Wanted / Flagged", total_wanted)
+            c3.metric("Not Wanted (Clean)", total_not_wanted)
+
+            st.dataframe(df_history, use_container_width=True)
+
+
+# ------------------------------------------
+# ADMIN ONLY TABS
+# ------------------------------------------
+if st.session_state.role == "ADMIN":
+    with tab_register:
+        st.subheader("📝 Register Wanted / Stolen Vehicle")
+        with st.form("register_vehicle_form", clear_on_submit=True):
+            col1, col2 = st.columns(2)
+            with col1:
+                plate_no = st.text_input("Plate Number (e.g., QWE-456)")
+                vehicle_type = st.selectbox(
+                    "Vehicle Type",
+                    [
+                        "Motorcycle",
+                        "Car",
+                        "Truck",
+                        "Bus",
+                        "SUV / Jeep",
+                        "Van / Hiace",
+                        "Rickshaw / Chingchi",
+                        "Tractor",
+                        "Other",
+                    ],
+                )
+                vehicle_model = st.text_input("Vehicle Model (e.g., Honda CD 70, Suzuki Alto, Hino Truck)")
+                vehicle_color = st.text_input("Color (e.g., Black, White, Silver, Red)")
+            with col2:
+                engine_number = st.text_input("Engine Number")
+                chassis_number = st.text_input("Chassis Number")
+                owner_name = st.text_input("Owner Name")
+                fir_number = st.text_input("FIR Reference")
+                status = st.selectbox("Status", ["WANTED", "STOLEN", "RECOVERED"])
+
+            submitted = st.form_submit_button("Register Vehicle", use_container_width=True)
+            if submitted:
+                clean_plate = plate_no.strip().upper()
+                if not clean_plate or not fir_number.strip():
+                    st.warning("Plate Number and FIR Reference are required.")
+                else:
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(
+                            f"""
+                            INSERT INTO stolen_vehicles
+                            (plate_number, vehicle_type, vehicle_model, vehicle_color,
+                             engine_number, chassis_number, owner_name, fir_number, status)
+                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                            """,
+                            (
+                                clean_plate,
+                                vehicle_type,
+                                vehicle_model.strip(),
+                                vehicle_color.strip(),
+                                engine_number.strip(),
+                                chassis_number.strip(),
+                                owner_name.strip(),
+                                fir_number.strip(),
+                                status,
+                            ),
+                        )
+                        conn.commit()
+                        st.success(f"{vehicle_type} **{clean_plate}** has been registered successfully.")
+                    except Exception as e:
+                        conn.rollback()
+                        if is_unique_violation(e):
+                            st.error("This Plate Number is already registered.")
+                        else:
+                            st.error(f"Database error: {e}")
+                    finally:
+                        conn.close()
+
+    with tab_audit:
+        st.subheader("📊 Wanted Vehicle Registry & Audit Report")
+        df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
+
+        if df_vehicles.empty:
+            st.info("No vehicle records found in the registry yet.")
+        else:
+            st.dataframe(df_vehicles, use_container_width=True)
+            csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label="📥 Download Audit Report (CSV)",
+                data=csv_data,
+                file_name="autoplate_audit_report.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+
+        st.markdown("---")
+        st.subheader("🕒 All Staff Scan Logs")
+        df_logs = fetch_dataframe(
+            """
+            SELECT id, username AS "Staff Username",
+                   plate_number AS "Plate Number",
+                   status AS "Status",
+                   scanned_at AS "Date & Time"
+            FROM scan_logs
+            ORDER BY id DESC
+            """
+        )
+        if df_logs.empty:
+            st.info("No vehicle scans have been logged yet.")
+        else:
+            st.dataframe(df_logs, use_container_width=True)
+
+    with tab_staff:
+        st.subheader("👥 Staff Management")
+
+        with st.form("add_staff_form", clear_on_submit=True):
+            st.markdown("**Add New Staff Member**")
+            c1, c2 = st.columns(2)
+            with c1:
+                new_user = st.text_input("Username")
+                new_name = st.text_input("Full Name")
+                new_email = st.text_input("Email Address")
+            with c2:
+                new_belt = st.text_input("Belt / ID Number")
+                new_pass = st.text_input("Temporary Password", type="password")
+                new_role = st.selectbox("Role", ["STAFF", "ADMIN"])
+
+            add_btn = st.form_submit_button("Create Account", use_container_width=True)
+            if add_btn:
+                if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
+                    st.warning("Username, Email, Belt ID, and Password are required.")
+                else:
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(
+                            f"""
+                            INSERT INTO users (username, password, role, full_name, belt_number, email)
+                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                            """,
+                            (
+                                new_user.strip(),
+                                hash_password(new_pass),
+                                new_role,
+                                new_name.strip(),
+                                new_belt.strip(),
+                                new_email.strip().lower(),
+                            ),
+                        )
+                        conn.commit()
+                        st.success(f"Account **{new_user.strip()}** created successfully.")
+                    except Exception as e:
+                        conn.rollback()
+                        if is_unique_violation(e):
+                            st.error("This Username or Email already exists.")
+                        else:
+                            st.error(f"Database error: {e}")
+                    finally:
+                        conn.close()
+
+        st.markdown("---")
+        st.markdown("**Registered Staff Accounts**")
+        df_users = fetch_dataframe(
+            "SELECT id, username, full_name, email, role, belt_number FROM users ORDER BY id"
+        )
+        if not df_users.empty:
+            st.dataframe(df_users, use_container_width=True)
