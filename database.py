@@ -81,6 +81,16 @@ def init_db(hash_password_fn):
             )
         """)
 
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id SERIAL PRIMARY KEY,
+                email TEXT NOT NULL,
+                otp_code TEXT NOT NULL,
+                created_at BIGINT NOT NULL,
+                expires_at BIGINT NOT NULL
+            )
+        """)
+
         cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
         if not cur.fetchone():
             cur.execute(
@@ -136,6 +146,16 @@ def init_db(hash_password_fn):
                 plate_number TEXT NOT NULL,
                 status TEXT NOT NULL,
                 scanned_at TEXT NOT NULL
+            )
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                otp_code TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
             )
         """)
 
