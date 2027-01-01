@@ -1,11 +1,17 @@
 import hashlib
+import os
+import random
+import smtplib
+import time
 from datetime import datetime
+from email.message import EmailMessage
 
 import cv2
 import easyocr
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 
 from database import (
@@ -207,8 +213,12 @@ st.markdown(
 
 
 # ==========================================
-# SECURITY & HELPERS
+# SECURITY, DATABASE & EMAIL OTP HELPERS
 # ==========================================
+OTP_RESEND_COOLDOWN = 60      # 1 minute resend timer
+OTP_EXPIRY_SECONDS = 600      # 10 minutes validity
+
+
 def hash_password(password: str) -> str:
     return hashlib.sha256(password.encode()).hexdigest()
 
@@ -221,6 +231,93 @@ def fetch_dataframe(query: str, params=()):
     columns = [desc[0] for desc in cur.description] if cur.description else []
     conn.close()
     return pd.DataFrame(rows, columns=columns)
+
+
+def get_smtp_credentials():
+    smtp_email = st.secrets["SMTP_EMAIL"] if "SMTP_EMAIL" in st.secrets else os.getenv("SMTP_EMAIL")
+    smtp_pass = (
+        st.secrets["SMTP_APP_PASSWORD"]
+        if "SMTP_APP_PASSWORD" in st.secrets
+        else os.getenv("SMTP_APP_PASSWORD")
+    )
+    return smtp_email, smtp_pass
+
+
+def send_otp_email(to_email: str, otp_code: str):
+    smtp_email, smtp_pass = get_smtp_credentials()
+    if not smtp_email or not smtp_pass:
+        return False, "SMTP is not configured. Add SMTP_EMAIL and SMTP_APP_PASSWORD to Streamlit Secrets."
+
+    msg = EmailMessage()
+    msg["Subject"] = "AutoPlate Patrol — Password Reset OTP"
+    msg["From"] = smtp_email
+    msg["To"] = to_email
+    msg.set_content(
+        f"Hello,\n\n"
+        f"Your One-Time Password (OTP) to reset your AutoPlate Patrol account password is:\n\n"
+        f"    {otp_code}\n\n"
+        f"This code is valid for 10 minutes. Do not share it with anyone.\n\n"
+        f"If you did not request a password reset, please ignore this email.\n"
+    )
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(smtp_email, smtp_pass)
+            server.send_message(msg)
+        return True, "OTP sent successfully."
+    except Exception as e:
+        return False, f"Failed to send email: {e}"
+
+
+def issue_and_send_otp(email: str):
+    otp_code = f"{random.randint(100000, 999999)}"
+    now_ts = int(time.time())
+    expires_ts = now_ts + OTP_EXPIRY_SECONDS
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(f"DELETE FROM password_resets WHERE email = {ph()}", (email,))
+    cur.execute(
+        f"""
+        INSERT INTO password_resets (email, otp_code, created_at, expires_at)
+        VALUES ({ph()}, {ph()}, {ph()}, {ph()})
+        """,
+        (email, otp_code, now_ts, expires_ts),
+    )
+    conn.commit()
+    conn.close()
+
+    sent, message = send_otp_email(email, otp_code)
+    return sent, message, now_ts
+
+
+def render_resend_countdown(remaining_seconds: int):
+    components.html(
+        f"""
+        <div id="otp-timer" style="
+            font-family: sans-serif;
+            font-size: 13px;
+            color: #94a3b8;
+            text-align: center;
+            padding: 4px 0;
+        "></div>
+        <script>
+            let timeLeft = {int(remaining_seconds)};
+            const el = document.getElementById("otp-timer");
+            function tick() {{
+                if (timeLeft > 0) {{
+                    el.innerHTML = "⏳ Resend OTP available in <strong style='color:#00d4ff;'>" + timeLeft + "s</strong>";
+                    timeLeft -= 1;
+                    setTimeout(tick, 1000);
+                }} else {{
+                    el.innerHTML = "✅ You can now click <strong style='color:#00f5d4;'>Resend OTP</strong> below.";
+                }}
+            }}
+            tick();
+        </script>
+        """,
+        height=30,
+    )
 
 
 # Initialize database once
@@ -250,6 +347,15 @@ if "logged_in" not in st.session_state:
 if "auth_mode" not in st.session_state:
     st.session_state.auth_mode = "login"
 
+if "otp_step" not in st.session_state:
+    st.session_state.otp_step = "email"
+
+if "reset_email" not in st.session_state:
+    st.session_state.reset_email = ""
+
+if "otp_sent_at" not in st.session_state:
+    st.session_state.otp_sent_at = 0
+
 
 # ==========================================
 # UNIVERSAL HEADER BANNER
@@ -267,7 +373,7 @@ st.markdown(
 
 
 # ==========================================
-# CENTERED LOGIN & FORGOT PASSWORD SECTION
+# CENTERED LOGIN & FORGOT PASSWORD (EMAIL OTP)
 # ==========================================
 db_label = "PostgreSQL (Persistent)" if use_postgres() else "SQLite (Local/Ephemeral)"
 
@@ -306,51 +412,150 @@ if not st.session_state.logged_in:
                         st.session_state.role = user[1]
                         st.session_state.full_name = user[2]
                         st.session_state.auth_mode = "login"
+                        st.session_state.otp_step = "email"
                         st.rerun()
                     else:
                         st.error("Invalid username or password.")
 
             if st.button("Forgot Password?", type="tertiary", use_container_width=True):
                 st.session_state.auth_mode = "reset"
+                st.session_state.otp_step = "email"
                 st.rerun()
 
         else:
-            with st.form("centered_reset_form"):
-                st.markdown(
-                    """
-                    <div class="login-header">
-                        <h2>🔑 Reset Password</h2>
-                        <p>Verify your Username and Belt / ID Number</p>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                r_user = st.text_input("Username / ID", key="reset_u", placeholder="Enter your username")
-                r_belt = st.text_input("Belt / ID Number", key="reset_b", placeholder="Enter your belt number")
-                r_new_pass = st.text_input("New Password", type="password", key="reset_p", placeholder="Enter new password")
-                reset_btn = st.form_submit_button("Update Password", use_container_width=True)
-
-                if reset_btn:
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    cur.execute(
-                        f"SELECT id FROM users WHERE username = {ph()} AND belt_number = {ph()}",
-                        (r_user.strip(), r_belt.strip()),
+            # STEP 1: SEND OTP TO REGISTERED EMAIL
+            if st.session_state.otp_step == "email":
+                with st.form("send_otp_form"):
+                    st.markdown(
+                        """
+                        <div class="login-header">
+                            <h2>🔑 Reset Password</h2>
+                            <p>Enter your registered email address to receive a 6-digit OTP</p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
-                    found = cur.fetchone()
-                    if found and r_new_pass:
-                        cur.execute(
-                            f"UPDATE users SET password = {ph()} WHERE id = {ph()}",
-                            (hash_password(r_new_pass), found[0]),
-                        )
-                        conn.commit()
-                        st.success("Password updated! Return to login to sign in.")
+                    r_email = st.text_input("Registered Email", placeholder="officer@example.com")
+                    send_btn = st.form_submit_button("Send OTP", use_container_width=True)
+
+                    if send_btn:
+                        clean_email = r_email.strip().lower()
+                        if not clean_email:
+                            st.warning("Please enter your email address.")
+                        else:
+                            conn = get_db_connection()
+                            cur = conn.cursor()
+                            cur.execute(
+                                f"SELECT id FROM users WHERE LOWER(email) = {ph()}",
+                                (clean_email,),
+                            )
+                            found_user = cur.fetchone()
+                            conn.close()
+
+                            if not found_user:
+                                st.error("No account found with this email address.")
+                            else:
+                                with st.spinner("Sending OTP to your email..."):
+                                    sent, msg, sent_ts = issue_and_send_otp(clean_email)
+                                if sent:
+                                    st.session_state.reset_email = clean_email
+                                    st.session_state.otp_sent_at = sent_ts
+                                    st.session_state.otp_step = "verify"
+                                    st.rerun()
+                                else:
+                                    st.error(msg)
+
+            # STEP 2: VERIFY OTP, 1-MIN RESEND TIMER & UPDATE PASSWORD
+            else:
+                with st.form("verify_otp_form"):
+                    st.markdown(
+                        f"""
+                        <div class="login-header">
+                            <h2>📩 Verify OTP</h2>
+                            <p>A 6-digit OTP was sent to <strong>{st.session_state.reset_email}</strong></p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    otp_input = st.text_input("Enter 6-Digit OTP", max_chars=6, placeholder="123456")
+                    new_pass = st.text_input("New Password", type="password", placeholder="Enter new password")
+                    confirm_pass = st.text_input("Confirm New Password", type="password", placeholder="Re-enter new password")
+                    verify_btn = st.form_submit_button("Verify OTP & Update Password", use_container_width=True)
+
+                    if verify_btn:
+                        if not otp_input.strip() or not new_pass:
+                            st.warning("OTP and new password are required.")
+                        elif new_pass != confirm_pass:
+                            st.error("Passwords do not match.")
+                        else:
+                            now_ts = int(time.time())
+                            conn = get_db_connection()
+                            cur = conn.cursor()
+                            cur.execute(
+                                f"""
+                                SELECT id, otp_code, expires_at
+                                FROM password_resets
+                                WHERE LOWER(email) = {ph()}
+                                ORDER BY id DESC
+                                LIMIT 1
+                                """,
+                                (st.session_state.reset_email,),
+                            )
+                            otp_row = cur.fetchone()
+
+                            if not otp_row:
+                                st.error("No active OTP found. Please resend OTP.")
+                            elif now_ts > otp_row[2]:
+                                st.error("OTP has expired. Please click Resend OTP.")
+                            elif otp_input.strip() != otp_row[1]:
+                                st.error("Invalid OTP code. Please try again.")
+                            else:
+                                cur.execute(
+                                    f"UPDATE users SET password = {ph()} WHERE LOWER(email) = {ph()}",
+                                    (hash_password(new_pass), st.session_state.reset_email),
+                                )
+                                cur.execute(
+                                    f"DELETE FROM password_resets WHERE LOWER(email) = {ph()}",
+                                    (st.session_state.reset_email,),
+                                )
+                                conn.commit()
+                                st.success("Password updated successfully! Return to login to sign in.")
+                                st.session_state.otp_step = "email"
+                                st.session_state.reset_email = ""
+                                st.session_state.otp_sent_at = 0
+                            conn.close()
+
+                # 1-minute live countdown + Resend OTP button
+                elapsed = int(time.time()) - int(st.session_state.otp_sent_at)
+                remaining = max(0, OTP_RESEND_COOLDOWN - elapsed)
+                render_resend_countdown(remaining)
+
+                if st.button("Resend OTP", use_container_width=True):
+                    now_ts = int(time.time())
+                    wait_left = max(0, OTP_RESEND_COOLDOWN - (now_ts - int(st.session_state.otp_sent_at)))
+                    if wait_left > 0:
+                        st.warning(f"Please wait {wait_left} seconds before resending OTP.")
                     else:
-                        st.error("Invalid Username / Belt ID or empty password.")
-                    conn.close()
+                        with st.spinner("Resending OTP..."):
+                            sent, msg, sent_ts = issue_and_send_otp(st.session_state.reset_email)
+                        if sent:
+                            st.session_state.otp_sent_at = sent_ts
+                            st.success("A new OTP has been sent to your email.")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+                if st.button("Change Email", type="tertiary", use_container_width=True):
+                    st.session_state.otp_step = "email"
+                    st.session_state.reset_email = ""
+                    st.session_state.otp_sent_at = 0
+                    st.rerun()
 
             if st.button("← Back to Login", type="tertiary", use_container_width=True):
                 st.session_state.auth_mode = "login"
+                st.session_state.otp_step = "email"
+                st.session_state.reset_email = ""
+                st.session_state.otp_sent_at = 0
                 st.rerun()
 
         st.markdown(
@@ -374,6 +579,7 @@ with st.sidebar:
         st.session_state.role = ""
         st.session_state.full_name = ""
         st.session_state.auth_mode = "login"
+        st.session_state.otp_step = "email"
         st.rerun()
 
 
@@ -655,7 +861,7 @@ if st.session_state.role == "ADMIN":
                                 new_role,
                                 new_name.strip(),
                                 new_belt.strip(),
-                                new_email.strip(),
+                                new_email.strip().lower(),
                             ),
                         )
                         conn.commit()
