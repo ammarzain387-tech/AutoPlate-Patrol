@@ -226,3 +226,134 @@ with tab1:
                     st.warning("No license plate text detected. Try a clearer angle or better lighting.")
 
 # ------------------------------------------
+# TAB 2: REGISTER WANTED VEHICLE
+# ------------------------------------------
+with tab2:
+    st.subheader("📝 Register Wanted / Stolen Vehicle")
+    with st.form("register_vehicle_form", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        with col1:
+            plate_no = st.text_input("Plate Number (e.g. QWE-456)")
+            model = st.text_input("Vehicle Model")
+            color = st.text_input("Color")
+            engine_no = st.text_input("Engine Number")
+        with col2:
+            chassis_no = st.text_input("Chassis Number")
+            owner_name = st.text_input("Owner Name")
+            fir_ref = st.text_input("FIR Reference")
+
+        submitted = st.form_submit_button("Register Vehicle", use_container_width=True)
+        if submitted:
+            clean_plate = plate_no.strip().upper()
+            if not clean_plate or not fir_ref.strip():
+                st.warning("Plate Number aur FIR Reference zaroori hain.")
+            else:
+                conn = get_db_connection()
+                cur = conn.cursor()
+                try:
+                    cur.execute(
+                        f"""
+                        INSERT INTO stolen_vehicles
+                        (plate_number, model, color, engine_no, chassis_no, owner_name, fir_number)
+                        VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                        """,
+                        (
+                            clean_plate,
+                            model.strip(),
+                            color.strip(),
+                            engine_no.strip(),
+                            chassis_no.strip(),
+                            owner_name.strip(),
+                            fir_ref.strip(),
+                        ),
+                    )
+                    conn.commit()
+                    st.success(f"Vehicle **{clean_plate}** registry mein add ho gayi!")
+                except Exception as e:
+                    conn.rollback()
+                    if is_unique_violation(e):
+                        st.error("Yeh Plate Number pehle se registered hai.")
+                    else:
+                        st.error(f"Database error: {e}")
+                finally:
+                    conn.close()
+
+
+# ------------------------------------------
+# TAB 3: AUDIT REPORTS
+# ------------------------------------------
+with tab3:
+    st.subheader("📊 Wanted Vehicle Registry & Audit Report")
+    df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
+
+    if df_vehicles.empty:
+        st.info("Abhi registry mein koi vehicle record mojood nahi hai.")
+    else:
+        st.dataframe(df_vehicles, use_container_width=True)
+        csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="📥 Download Audit Report (CSV)",
+            data=csv_data,
+            file_name="autoplate_audit_report.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+
+# ------------------------------------------
+# TAB 4: STAFF MANAGEMENT (ADMIN ONLY)
+# ------------------------------------------
+if st.session_state.role == "ADMIN":
+    with tab4:
+        st.subheader("👥 Staff Management")
+
+        with st.form("add_staff_form", clear_on_submit=True):
+            st.markdown("**Add New Staff Member**")
+            c1, c2 = st.columns(2)
+            with c1:
+                new_user = st.text_input("Username")
+                new_name = st.text_input("Full Name")
+                new_belt = st.text_input("Belt / ID Number")
+            with c2:
+                new_pass = st.text_input("Temporary Password", type="password")
+                new_role = st.selectbox("Role", ["STAFF", "ADMIN"])
+
+            add_btn = st.form_submit_button("Create Account", use_container_width=True)
+            if add_btn:
+                if not new_user.strip() or not new_pass or not new_belt.strip():
+                    st.warning("Username, Belt ID, aur Password zaroori hain.")
+                else:
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(
+                            f"""
+                            INSERT INTO users (username, password, role, full_name, belt_number)
+                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                            """,
+                            (
+                                new_user.strip(),
+                                hash_password(new_pass),
+                                new_role,
+                                new_name.strip(),
+                                new_belt.strip(),
+                            ),
+                        )
+                        conn.commit()
+                        st.success(f"Account **{new_user.strip()}** ban gaya!")
+                    except Exception as e:
+                        conn.rollback()
+                        if is_unique_violation(e):
+                            st.error("Yeh Username pehle se mojood hai.")
+                        else:
+                            st.error(f"Database error: {e}")
+                    finally:
+                        conn.close()
+
+        st.markdown("---")
+        st.markdown("**Registered Staff Accounts**")
+        df_users = fetch_dataframe(
+            "SELECT id, username, full_name, role, belt_number FROM users ORDER BY id"
+        )
+        if not df_users.empty:
+            st.dataframe(df_users, use_container_width=True)
