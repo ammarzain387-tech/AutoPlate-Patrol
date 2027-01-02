@@ -32,6 +32,51 @@ class DatabaseSecurityTests(unittest.TestCase):
 
         self.assertEqual(row, ("admin", "hashed:use-a-unique-secret"))
 
+    def test_existing_vehicle_plates_are_normalized_during_schema_upgrade(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = os.path.join(temp_dir, "app.db")
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                """
+                CREATE TABLE stolen_vehicles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    plate_number TEXT UNIQUE NOT NULL,
+                    vehicle_type TEXT,
+                    vehicle_model TEXT,
+                    vehicle_color TEXT,
+                    engine_number TEXT,
+                    chassis_number TEXT,
+                    owner_name TEXT,
+                    fir_number TEXT,
+                    status TEXT DEFAULT 'WANTED'
+                )
+                """
+            )
+            connection.execute(
+                "INSERT INTO stolen_vehicles (plate_number) VALUES (?)",
+                ("ab-12 34",),
+            )
+            connection.commit()
+            connection.close()
+
+            with patch.object(database, "get_db_connection", side_effect=lambda: sqlite3.connect(db_path)):
+                with patch.dict(os.environ, {"INITIAL_ADMIN_PASSWORD": "use-a-unique-secret"}):
+                    database.init_db(lambda password: f"hashed:{password}")
+
+            connection = sqlite3.connect(db_path)
+            normalized = connection.execute(
+                "SELECT normalized_plate FROM stolen_vehicles WHERE plate_number = ?",
+                ("ab-12 34",),
+            ).fetchone()
+            indexes = {
+                row[1]
+                for row in connection.execute("PRAGMA index_list(stolen_vehicles)").fetchall()
+            }
+            connection.close()
+
+        self.assertEqual(normalized, ("AB1234",))
+        self.assertIn("idx_stolen_vehicles_normalized_plate", indexes)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,8 +23,14 @@ from database import (
     get_db_connection,
     init_db,
     is_unique_violation,
+    normalize_plate,
     ph,
     use_postgres,
+)
+from redis_cache import (
+    cached_dataframe,
+    invalidate_query_cache,
+    is_redis_configured,
 )
 
 # ==========================================
@@ -554,6 +560,7 @@ st.markdown(
 # ==========================================
 OTP_RESEND_COOLDOWN = 60
 OTP_EXPIRY_SECONDS = 600
+TABLE_PAGE_SIZE = 50
 
 
 def hash_password(password: str) -> str:
@@ -579,13 +586,71 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def fetch_dataframe(query: str, params=()):
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute(query, params)
-    rows = cur.fetchall()
-    columns = [desc[0] for desc in cur.description] if cur.description else []
-    conn.close()
-    return pd.DataFrame(rows, columns=columns)
+    def load():
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(query, params)
+            rows = cur.fetchall()
+            columns = [desc[0] for desc in cur.description] if cur.description else []
+            return pd.DataFrame(rows, columns=columns)
+        finally:
+            conn.close()
+
+    return cached_dataframe(query, params, load)
+
+
+def fetch_paginated_dataframe(query: str, params=(), page: int = 0, page_size: int = TABLE_PAGE_SIZE):
+    page = max(0, int(page))
+    page_size = min(200, max(1, int(page_size)))
+    order_position = query.upper().rfind("ORDER BY")
+    count_source = query[:order_position] if order_position >= 0 else query
+    count_df = fetch_dataframe(
+        f"SELECT COUNT(*) AS total FROM ({count_source}) AS paginated_records",
+        params,
+    )
+    total = int(count_df.iloc[0]["total"]) if not count_df.empty else 0
+    page = min(page, max(0, (total - 1) // page_size))
+    page_query = f"{query} LIMIT {ph()} OFFSET {ph()}"
+    page_df = fetch_dataframe(
+        page_query,
+        tuple(params) + (page_size, page * page_size),
+    )
+    return page_df, total
+
+
+def render_pagination_controls(total: int, state_key: str, page_size: int = TABLE_PAGE_SIZE):
+    if total <= 0:
+        return
+    page_count = max(1, (total + page_size - 1) // page_size)
+    page = min(max(0, int(st.session_state.get(state_key, 0))), page_count - 1)
+    st.session_state[state_key] = page
+    previous_col, caption_col, next_col = st.columns([1, 2, 1])
+    with previous_col:
+        if st.button(
+            "Previous",
+            disabled=page == 0,
+            key=f"{state_key}_previous",
+            use_container_width=True,
+        ):
+            st.session_state[state_key] = page - 1
+            st.rerun()
+    with caption_col:
+        st.caption(f"Page {page + 1} of {page_count} · {total:,} records")
+    with next_col:
+        if st.button(
+            "Next",
+            disabled=page >= page_count - 1,
+            key=f"{state_key}_next",
+            use_container_width=True,
+        ):
+            st.session_state[state_key] = page + 1
+            st.rerun()
+
+
+def commit_database_change(conn):
+    conn.commit()
+    invalidate_query_cache()
 
 
 def get_brevo_credentials():
@@ -678,7 +743,7 @@ def issue_and_send_otp(email: str):
         """,
         (email, otp_code, now_ts, expires_ts),
     )
-    conn.commit()
+    commit_database_change(conn)
     conn.close()
 
     sent, message = send_otp_email(email, otp_code)
@@ -840,7 +905,7 @@ if not st.session_state.logged_in:
                                 f"UPDATE users SET password = {ph()} WHERE username = {ph()}",
                                 (hash_password(p_in), user[0]),
                             )
-                            conn.commit()
+                            commit_database_change(conn)
                         conn.close()
                         st.session_state.logged_in = True
                         st.session_state.username = user[0]
@@ -1000,7 +1065,7 @@ if not st.session_state.logged_in:
                                     f"DELETE FROM password_resets WHERE LOWER(email) = {ph()}",
                                     (st.session_state.reset_email,),
                                 )
-                                conn.commit()
+                                commit_database_change(conn)
                                 st.success("Password updated successfully! Return to login to sign in.")
                                 st.session_state.otp_step = "email"
                                 st.session_state.reset_email = ""
@@ -1075,6 +1140,9 @@ st.markdown(
 with st.sidebar:
     st.header("Access Control")
     st.caption(f"Database: {db_label}")
+    st.caption(
+        "Redis cache: configured" if is_redis_configured() else "Redis cache: off"
+    )
     st.text(f"Logged in as: {st.session_state.username} ({st.session_state.role})")
     if st.button("Logout", use_container_width=True):
         st.session_state.logged_in = False
@@ -1141,22 +1209,45 @@ with tab_scan:
 
                     conn = get_db_connection()
                     cur = conn.cursor()
-                    cur.execute(
-                        """
-                        SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
-                               engine_number, chassis_number, owner_name, fir_number, status
-                        FROM stolen_vehicles
-                        """
-                    )
-                    all_records = cur.fetchall()
-
                     matched_record = None
-                    clean_detected = detected_text.replace(" ", "").replace("-", "")
-                    for rec in all_records:
-                        clean_plate = (rec[0] or "").upper().replace(" ", "").replace("-", "")
-                        if clean_plate and clean_plate in clean_detected:
-                            matched_record = rec
-                            break
+                    clean_detected = normalize_plate(detected_text)
+                    if 3 <= len(clean_detected) <= 40:
+                        candidates = sorted(
+                            {
+                                clean_detected[start:start + length]
+                                for length in range(3, len(clean_detected) + 1)
+                                for start in range(len(clean_detected) - length + 1)
+                            },
+                            key=lambda candidate: (-len(candidate), candidate),
+                        )
+                        if candidates:
+                            placeholders = ", ".join(ph() for _ in candidates)
+                            cur.execute(
+                                f"""
+                                SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
+                                       engine_number, chassis_number, owner_name, fir_number, status
+                                FROM stolen_vehicles
+                                WHERE normalized_plate IN ({placeholders})
+                                ORDER BY LENGTH(normalized_plate) DESC
+                                LIMIT 1
+                                """,
+                                tuple(candidates),
+                            )
+                            matched_record = cur.fetchone()
+                    elif len(clean_detected) > 40:
+                        cur.execute(
+                            f"""
+                            SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
+                                   engine_number, chassis_number, owner_name, fir_number, status
+                            FROM stolen_vehicles
+                            WHERE normalized_plate <> ''
+                              AND {ph()} LIKE '%' || normalized_plate || '%'
+                            ORDER BY LENGTH(normalized_plate) DESC
+                            LIMIT 1
+                            """,
+                            (clean_detected,),
+                        )
+                        matched_record = cur.fetchone()
 
                     logged_plate = matched_record[0] if matched_record else detected_text
                     scan_status = (matched_record[8] or "WANTED") if matched_record else "NOT WANTED"
@@ -1169,7 +1260,7 @@ with tab_scan:
                         """,
                         (st.session_state.username, logged_plate, scan_status, scan_time),
                     )
-                    conn.commit()
+                    commit_database_change(conn)
                     conn.close()
 
                     if matched_record:
@@ -1195,23 +1286,62 @@ with tab_scan:
 if st.session_state.role != "ADMIN":
     with tab_history:
         st.subheader("My Vehicle Search History")
-        df_history = fetch_dataframe(
+        with st.form("history_search_form"):
+            st.text_input(
+                "Filter by plate or status",
+                key="history_search_input",
+                placeholder="Enter a plate number or status",
+            )
+            history_search_submitted = st.form_submit_button("Apply filter")
+
+        if history_search_submitted:
+            st.session_state.history_search_query = st.session_state.history_search_input.strip()
+            st.session_state.history_page = 0
+
+        history_search = st.session_state.get("history_search_query", "")
+        history_where = f"WHERE username = {ph()}"
+        history_params = [st.session_state.username]
+        if history_search:
+            history_where += (
+                f" AND (plate_number LIKE {ph()} OR status LIKE {ph()})"
+            )
+            history_params.extend([f"%{history_search}%", f"%{history_search}%"])
+
+        history_query = (
             f"""
             SELECT plate_number AS "Plate Number",
                    status AS "Status",
                    scanned_at AS "Date & Time"
             FROM scan_logs
-            WHERE username = {ph()}
+            {history_where}
             ORDER BY id DESC
-            """,
-            (st.session_state.username,),
+            """
+        )
+        history_params = tuple(history_params)
+        history_page = st.session_state.get("history_page", 0)
+        df_history, history_total = fetch_paginated_dataframe(
+            history_query,
+            history_params,
+            history_page,
         )
 
         if df_history.empty:
-            st.info("You have not scanned any vehicles yet.")
+            if history_search:
+                st.info("No scan records match that filter.")
+            else:
+                st.info("You have not scanned any vehicles yet.")
         else:
-            total_checked = len(df_history)
-            total_not_wanted = int((df_history["Status"] == "NOT WANTED").sum())
+            history_metrics = fetch_dataframe(
+                f"""
+                SELECT COUNT(*) AS total_checked,
+                       SUM(CASE WHEN status = 'NOT WANTED' THEN 1 ELSE 0 END) AS total_not_wanted
+                FROM scan_logs
+                {history_where}
+                """,
+                history_params,
+            ).iloc[0]
+            total_checked = int(history_metrics["total_checked"] or 0)
+            total_not_wanted = int(history_metrics["total_not_wanted"] or 0)
             total_wanted = total_checked - total_not_wanted
 
             c1, c2, c3 = st.columns(3)
@@ -1220,6 +1350,7 @@ if st.session_state.role != "ADMIN":
             c3.metric("Not Wanted (Clean)", total_not_wanted)
 
             st.dataframe(df_history, use_container_width=True)
+            render_pagination_controls(history_total, "history_page")
 
 
 # ------------------------------------------
@@ -1267,12 +1398,13 @@ if st.session_state.role == "ADMIN":
                         cur.execute(
                             f"""
                             INSERT INTO stolen_vehicles
-                            (plate_number, vehicle_type, vehicle_model, vehicle_color,
+                            (plate_number, normalized_plate, vehicle_type, vehicle_model, vehicle_color,
                              engine_number, chassis_number, owner_name, fir_number, status)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
                             """,
                             (
                                 clean_plate,
+                                normalize_plate(clean_plate),
                                 vehicle_type,
                                 vehicle_model.strip(),
                                 vehicle_color.strip(),
@@ -1283,7 +1415,7 @@ if st.session_state.role == "ADMIN":
                                 status,
                             ),
                         )
-                        conn.commit()
+                        commit_database_change(conn)
                         st.success("Vehicle registered successfully.")
                     except Exception as e:
                         conn.rollback()
@@ -1296,16 +1428,64 @@ if st.session_state.role == "ADMIN":
 
     with tab_audit:
         st.subheader("Wanted Vehicle Registry & Audit Report")
-        df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
+        with st.form("registry_search_form"):
+            st.text_input(
+                "Search plate, owner, or FIR",
+                key="registry_search_input",
+                placeholder="Type a plate, owner name, or FIR reference",
+            )
+            registry_search_submitted = st.form_submit_button("Apply filter")
+
+        if registry_search_submitted:
+            st.session_state.registry_search_query = st.session_state.registry_search_input.strip()
+            st.session_state.registry_page = 0
+            st.session_state.pop("registry_export_csv", None)
+
+        registry_search = st.session_state.get("registry_search_query", "")
+        registry_where = ""
+        registry_params = ()
+        if registry_search:
+            registry_where = (
+                f" WHERE plate_number LIKE {ph()} "
+                f"OR owner_name LIKE {ph()} OR fir_number LIKE {ph()}"
+            )
+            registry_params = (
+                f"%{registry_search}%",
+                f"%{registry_search}%",
+                f"%{registry_search}%",
+            )
+        registry_query = (
+            "SELECT id, plate_number, vehicle_type, vehicle_model, vehicle_color, "
+            "engine_number, chassis_number, owner_name, fir_number, status "
+            "FROM stolen_vehicles"
+            + registry_where
+            + " ORDER BY id DESC"
+        )
+        registry_page = st.session_state.get("registry_page", 0)
+        df_vehicles, vehicle_total = fetch_paginated_dataframe(
+            registry_query,
+            registry_params,
+            registry_page,
+        )
 
         if df_vehicles.empty:
-            st.info("No vehicle records found in the registry yet.")
+            if registry_search:
+                st.info("No registry records match that search.")
+            else:
+                st.info("No vehicle records found in the registry yet.")
         else:
             st.dataframe(df_vehicles, use_container_width=True)
-            csv_data = df_vehicles.to_csv(index=False).encode("utf-8")
+            render_pagination_controls(vehicle_total, "registry_page")
+
+        with st.form("prepare_registry_export_form"):
+            prepare_export = st.form_submit_button("Prepare full filtered CSV export")
+        if prepare_export:
+            export_df = fetch_dataframe(registry_query, registry_params)
+            st.session_state.registry_export_csv = export_df.to_csv(index=False).encode("utf-8")
+        if st.session_state.get("registry_export_csv"):
             st.download_button(
                 label="📥 Download Audit Report (CSV)",
-                data=csv_data,
+                data=st.session_state.registry_export_csv,
                 file_name="autoplate_audit_report.csv",
                 mime="text/csv",
                 use_container_width=True,
@@ -1313,20 +1493,56 @@ if st.session_state.role == "ADMIN":
 
         st.markdown("---")
         st.subheader("All Staff Scan Logs")
-        df_logs = fetch_dataframe(
+        with st.form("scan_logs_search_form"):
+            st.text_input(
+                "Search scan logs",
+                key="scan_logs_search_input",
+                placeholder="Filter by staff username, plate, or status",
+            )
+            logs_search_submitted = st.form_submit_button("Apply log filter")
+
+        if logs_search_submitted:
+            st.session_state.scan_logs_search_query = st.session_state.scan_logs_search_input.strip()
+            st.session_state.scan_logs_page = 0
+
+        logs_search = st.session_state.get("scan_logs_search_query", "")
+        logs_where = ""
+        logs_params = ()
+        if logs_search:
+            logs_where = (
+                f" WHERE username LIKE {ph()} "
+                f"OR plate_number LIKE {ph()} OR status LIKE {ph()}"
+            )
+            logs_params = (
+                f"%{logs_search}%",
+                f"%{logs_search}%",
+                f"%{logs_search}%",
+            )
+        logs_query = (
             """
             SELECT id, username AS "Staff Username",
                    plate_number AS "Plate Number",
                    status AS "Status",
                    scanned_at AS "Date & Time"
             FROM scan_logs
-            ORDER BY id DESC
             """
+            + logs_where
+            + " ORDER BY id DESC"
+        )
+        logs_page = st.session_state.get("scan_logs_page", 0)
+        df_logs, logs_total = fetch_paginated_dataframe(
+            logs_query,
+            logs_params,
+            logs_page,
         )
         if df_logs.empty:
-            st.info("No vehicle scans have been logged yet.")
+            if logs_search:
+                st.info("No scan logs match that search.")
+            else:
+                st.info("No vehicle scans have been logged yet.")
         else:
             st.dataframe(df_logs, use_container_width=True)
+            render_pagination_controls(logs_total, "scan_logs_page")
 
         st.markdown("---")
         st.subheader("Encrypted Database Backup")
@@ -1416,7 +1632,7 @@ if st.session_state.role == "ADMIN":
                                 new_email.strip().lower(),
                             ),
                         )
-                        conn.commit()
+                        commit_database_change(conn)
                         st.success("Staff account created successfully.")
                     except Exception as e:
                         conn.rollback()
@@ -1496,7 +1712,7 @@ if st.session_state.role == "ADMIN":
                                         int(selected_row["id"]),
                                     ),
                                 )
-                            conn.commit()
+                            commit_database_change(conn)
                             st.success("Account updated successfully.")
                         except Exception as e:
                             conn.rollback()

@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 import streamlit as st
 
@@ -28,6 +29,10 @@ def use_postgres() -> bool:
 
 def ph() -> str:
     return "%s" if use_postgres() else "?"
+
+
+def normalize_plate(value) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
 
 
 def get_db_connection():
@@ -68,6 +73,7 @@ def init_db(hash_password_fn):
             CREATE TABLE IF NOT EXISTS stolen_vehicles (
                 id SERIAL PRIMARY KEY,
                 plate_number TEXT UNIQUE NOT NULL,
+                normalized_plate TEXT,
                 vehicle_type TEXT,
                 vehicle_model TEXT,
                 vehicle_color TEXT,
@@ -80,6 +86,9 @@ def init_db(hash_password_fn):
         """)
         cur.execute(
             "ALTER TABLE stolen_vehicles ADD COLUMN IF NOT EXISTS vehicle_type TEXT"
+        )
+        cur.execute(
+            "ALTER TABLE stolen_vehicles ADD COLUMN IF NOT EXISTS normalized_plate TEXT"
         )
 
         cur.execute("""
@@ -150,6 +159,7 @@ def init_db(hash_password_fn):
             CREATE TABLE IF NOT EXISTS stolen_vehicles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 plate_number TEXT UNIQUE NOT NULL,
+                normalized_plate TEXT,
                 vehicle_type TEXT,
                 vehicle_model TEXT,
                 vehicle_color TEXT,
@@ -164,6 +174,8 @@ def init_db(hash_password_fn):
         existing_cols = {row[1] for row in cur.fetchall()}
         if "vehicle_type" not in existing_cols:
             cur.execute("ALTER TABLE stolen_vehicles ADD COLUMN vehicle_type TEXT")
+        if "normalized_plate" not in existing_cols:
+            cur.execute("ALTER TABLE stolen_vehicles ADD COLUMN normalized_plate TEXT")
 
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -228,6 +240,20 @@ def init_db(hash_password_fn):
                     "ADMIN",
                 ),
             )
+
+    cur.execute(
+        "SELECT id, plate_number FROM stolen_vehicles "
+        "WHERE normalized_plate IS NULL OR normalized_plate = ''"
+    )
+    for vehicle_id, plate_number in cur.fetchall():
+        cur.execute(
+            f"UPDATE stolen_vehicles SET normalized_plate = {ph()} WHERE id = {ph()}",
+            (normalize_plate(plate_number), vehicle_id),
+        )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_stolen_vehicles_normalized_plate "
+        "ON stolen_vehicles (normalized_plate)"
+    )
 
     conn.commit()
     conn.close()
