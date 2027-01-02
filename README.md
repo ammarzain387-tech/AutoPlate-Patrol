@@ -33,6 +33,21 @@ Streamlit Community Cloud controls HTTP compression at its hosting edge; this ap
 
 Existing accounts are preserved. If an existing installation still uses the former default administrator password, change it immediately in Staff management before exposing the deployment.
 
+To decrypt a downloaded `.apbackup` file for inspection or a separately planned restore, use `decrypt_backup` from `backup.py` with the original passphrase. It returns validated JSON-compatible table data and does not modify a database:
+
+```python
+from pathlib import Path
+
+from backup import decrypt_backup
+
+backup_data = decrypt_backup(
+    Path("autoplate_backup.apbackup").read_bytes(),
+    "the-original-backup-passphrase",
+)
+```
+
+The passphrase is required; a wrong passphrase or a modified file fails authentication. Restoring records into a live database is intentionally a separate operation so decrypting a backup cannot overwrite current data.
+
 ### Key Differentiators
 - **Lightweight & Auditable:** Pairs plate matching with structured FIR records and exportable logs instead of acting as a black-box scanner.
 - **Deployment Resilient:** Separates ephemeral local files (`.gitignore` for `.db`) from cloud state so redeploys do not wipe staff or registry data.

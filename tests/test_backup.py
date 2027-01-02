@@ -1,15 +1,11 @@
-import json
 import unittest
 
 from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from backup import (
     _MAGIC,
-    _NONCE_SIZE,
-    _SALT_SIZE,
-    _derive_key,
     create_encrypted_backup,
+    decrypt_backup,
 )
 
 
@@ -43,7 +39,6 @@ class EncryptedBackupTests(unittest.TestCase):
         connection = _Connection()
         payload = create_encrypted_backup(lambda: connection, "a-long-backup-passphrase")
 
-        header_size = len(_MAGIC) + _SALT_SIZE + _NONCE_SIZE
         self.assertTrue(payload.startswith(_MAGIC))
         self.assertNotIn(b"record", payload)
         self.assertTrue(connection.closed)
@@ -55,34 +50,31 @@ class EncryptedBackupTests(unittest.TestCase):
                 "SELECT * FROM scan_logs",
             ],
         )
-
-        salt_start = len(_MAGIC)
-        salt = payload[salt_start:salt_start + _SALT_SIZE]
-        nonce_start = salt_start + _SALT_SIZE
-        nonce = payload[nonce_start:nonce_start + _NONCE_SIZE]
-        plaintext = AESGCM(_derive_key("a-long-backup-passphrase", salt)).decrypt(
-            nonce,
-            payload[header_size:],
-            _MAGIC,
-        )
-        backup = json.loads(plaintext)
+        backup = decrypt_backup(payload, "a-long-backup-passphrase")
         self.assertEqual(set(backup["tables"]), {"stolen_vehicles", "users", "scan_logs"})
         self.assertEqual(backup["tables"]["users"]["rows"], [[1, "record"]])
 
     def test_wrong_passphrase_cannot_decrypt_backup(self):
         payload = create_encrypted_backup(_Connection, "a-long-backup-passphrase")
-        salt_start = len(_MAGIC)
-        salt = payload[salt_start:salt_start + _SALT_SIZE]
-        nonce_start = salt_start + _SALT_SIZE
-        nonce = payload[nonce_start:nonce_start + _NONCE_SIZE]
-        header_size = nonce_start + _NONCE_SIZE
+        with self.assertRaises(InvalidTag):
+            decrypt_backup(payload, "wrong-backup-passphrase")
+
+    def test_tampered_backup_cannot_be_decrypted(self):
+        payload = bytearray(create_encrypted_backup(_Connection, "a-long-backup-passphrase"))
+        payload[-1] ^= 1
 
         with self.assertRaises(InvalidTag):
-            AESGCM(_derive_key("wrong-backup-passphrase", salt)).decrypt(
-                nonce,
-                payload[header_size:],
-                _MAGIC,
-            )
+            decrypt_backup(payload, "a-long-backup-passphrase")
+
+    def test_rejects_invalid_or_incomplete_backup_files(self):
+        for payload in (b"", b"not-an-autoplate-backup", _MAGIC + b"short"):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "Invalid or incomplete"):
+                    decrypt_backup(payload, "a-long-backup-passphrase")
+
+    def test_rejects_non_byte_backup_data(self):
+        with self.assertRaisesRegex(TypeError, "must be bytes"):
+            decrypt_backup("not bytes", "a-long-backup-passphrase")
 
 
 if __name__ == "__main__":
