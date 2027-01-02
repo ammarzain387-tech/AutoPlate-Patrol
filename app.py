@@ -203,6 +203,67 @@ st.markdown(
         border-radius: 50%;
     }
 
+    .patrol-arrival {
+        position: relative;
+        height: 38px;
+        margin: -7px 0 16px;
+        overflow: hidden;
+        border-bottom: 1px solid rgba(49, 81, 107, 0.55);
+    }
+
+    .patrol-arrival::before {
+        content: "";
+        position: absolute;
+        top: 18px;
+        right: 0;
+        left: 0;
+        height: 1px;
+        background: repeating-linear-gradient(
+            90deg,
+            rgba(91, 145, 197, 0.5) 0 8px,
+            transparent 8px 18px
+        );
+    }
+
+    .patrol-arrival::after {
+        content: "";
+        position: absolute;
+        top: 14px;
+        left: 50%;
+        width: 7px;
+        height: 7px;
+        border: 1px solid var(--amber);
+        border-radius: 50%;
+        background: var(--navy-900);
+        box-shadow: 0 0 0 4px rgba(231, 184, 91, 0.12);
+    }
+
+    .patrol-arrival__vehicle {
+        position: absolute;
+        z-index: 1;
+        top: 1px;
+        left: 50%;
+        width: 58px;
+        height: 34px;
+        transform: translateX(-50%);
+    }
+
+    .patrol-arrival--intro .patrol-arrival__vehicle {
+        animation: patrol-car-arrival 1.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes patrol-car-arrival {
+        from {
+            opacity: 0;
+            transform: translateX(calc(50vw - 50%));
+        }
+        14% { opacity: 1; }
+        to {
+            opacity: 1;
+            transform: translateX(-50%);
+        }
+    }
+
     .operations-brand {
         display: flex;
         align-items: center;
@@ -454,6 +515,14 @@ st.markdown(
             padding-left: 1rem;
             padding-right: 1rem;
         }
+        .patrol-arrival {
+            height: 34px;
+            margin-top: -5px;
+        }
+        .patrol-arrival__vehicle {
+            width: 50px;
+            height: 30px;
+        }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -465,6 +534,11 @@ st.markdown(
         .patrol-wallpaper__station--active,
         .patrol-wallpaper__beam {
             animation: none !important;
+        }
+        .patrol-arrival--intro .patrol-arrival__vehicle {
+            animation: none !important;
+            opacity: 1;
+            transform: translateX(-50%);
         }
     }
     </style>
@@ -692,6 +766,32 @@ st.markdown(
             <span>Mode <b>Recognition</b></span>
             <span>Registry <b>Connected</b></span>
         </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+patrol_intro = "patrol_intro_shown" not in st.session_state
+st.session_state.patrol_intro_shown = True
+patrol_arrival_class = "patrol-arrival--intro" if patrol_intro else ""
+st.markdown(
+    f"""
+    <div class="patrol-arrival {patrol_arrival_class}" aria-hidden="true">
+        <svg class="patrol-arrival__vehicle" viewBox="0 0 112 56" role="presentation">
+            <path d="M10 35 18 32 27 20Q30 16 37 16H72Q78 16 83 21L94 31 103 34Q107 35 107 40V44H7V39Q7 36 10 35Z" fill="#edf5f7"/>
+            <path d="m29 22 4-5h19v13H24z" fill="#4d82db"/>
+            <path d="M55 17h17q5 0 9 5l7 8H55z" fill="#31516b"/>
+            <path d="M54 17v14M22 33h72" fill="none" stroke="#0a1728" stroke-width="2"/>
+            <path d="M41 32v10M72 32v10" stroke="#0a1728" stroke-width="1.5"/>
+            <rect x="45" y="12" width="23" height="4" rx="1" fill="#edf5f7"/>
+            <rect x="46" y="10" width="10" height="3" rx="1" fill="#e05a47"/>
+            <rect x="57" y="10" width="10" height="3" rx="1" fill="#4d82db"/>
+            <path d="M8 36h5M102 36h4" stroke="#e7b85b" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="27" cy="43" r="7" fill="#07111f"/>
+            <circle cx="27" cy="43" r="3" fill="#aebdc8"/>
+            <circle cx="85" cy="43" r="7" fill="#07111f"/>
+            <circle cx="85" cy="43" r="3" fill="#aebdc8"/>
+        </svg>
     </div>
     """,
     unsafe_allow_html=True,
