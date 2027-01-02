@@ -23,6 +23,7 @@ from database import (
     get_db_connection,
     init_db,
     is_unique_violation,
+    is_valid_username,
     normalize_plate,
     ph,
     use_postgres,
@@ -1859,6 +1860,11 @@ if st.session_state.role == "ADMIN":
             if add_btn:
                 if not new_user.strip() or not new_email.strip() or not new_pass or not new_belt.strip():
                     st.warning("Username, Email, Belt ID, and Password are required.")
+                elif not is_valid_username(new_user.strip()):
+                    st.warning(
+                        "Username must be 3–20 characters and contain only letters, "
+                        "numbers, underscores, or periods."
+                    )
                 else:
                     conn = get_db_connection()
                     cur = conn.cursor()

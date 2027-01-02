@@ -35,6 +35,10 @@ def normalize_plate(value) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
 
 
+def is_valid_username(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_.]{3,20}", value or ""))
+
+
 def get_db_connection():
     database_url = get_db_url()
     if database_url and psycopg2 is None:

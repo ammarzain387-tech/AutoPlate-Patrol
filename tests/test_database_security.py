@@ -8,6 +8,15 @@ import database
 
 
 class DatabaseSecurityTests(unittest.TestCase):
+    def test_username_validation_accepts_only_the_configured_format(self):
+        for username in ("abc", "Officer_1", "unit.name", "a" * 20):
+            with self.subTest(username=username):
+                self.assertTrue(database.is_valid_username(username))
+
+        for username in ("ab", "a" * 21, "bad-name", "user name", "name@unit", "ümlaut"):
+            with self.subTest(username=username):
+                self.assertFalse(database.is_valid_username(username))
+
     def test_new_database_requires_a_configured_initial_admin_password(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             connection = sqlite3.connect(os.path.join(temp_dir, "app.db"))
