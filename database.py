@@ -31,9 +31,24 @@ def ph() -> str:
 
 
 def get_db_connection():
-    if use_postgres():
+    database_url = get_db_url()
+    if database_url and psycopg2 is None:
+        raise RuntimeError(
+            "DATABASE_URL is configured, but psycopg2 is unavailable. "
+            "Install the project's requirements instead of falling back to SQLite."
+        )
+    if database_url:
         return psycopg2.connect(get_db_url())
     return sqlite3.connect("stolen_vehicles.db", check_same_thread=False)
+
+
+def get_initial_admin_password():
+    try:
+        password = st.secrets.get("INITIAL_ADMIN_PASSWORD")
+    except Exception:
+        password = None
+    password = str(password) if password else os.getenv("INITIAL_ADMIN_PASSWORD")
+    return password if password and password.strip() else None
 
 
 def is_unique_violation(exc: Exception) -> bool:
@@ -109,6 +124,13 @@ def init_db(hash_password_fn):
                 (existing_admin[0],),
             )
         else:
+            initial_password = get_initial_admin_password()
+            if not initial_password or len(initial_password) < 12:
+                conn.close()
+                raise RuntimeError(
+                    "No administrator exists. Configure INITIAL_ADMIN_PASSWORD "
+                    "with at least 12 characters in Streamlit Secrets or the environment."
+                )
             cur.execute(
                 """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
@@ -119,7 +141,7 @@ def init_db(hash_password_fn):
                     "ADM-001",
                     "admin@autoplate.com",
                     "admin",
-                    hash_password_fn("Admin@123"),
+                    hash_password_fn(initial_password),
                     "ADMIN",
                 ),
             )
@@ -185,6 +207,13 @@ def init_db(hash_password_fn):
                 (existing_admin[0],),
             )
         else:
+            initial_password = get_initial_admin_password()
+            if not initial_password or len(initial_password) < 12:
+                conn.close()
+                raise RuntimeError(
+                    "No administrator exists. Configure INITIAL_ADMIN_PASSWORD "
+                    "with at least 12 characters in Streamlit Secrets or the environment."
+                )
             cur.execute(
                 """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
@@ -195,7 +224,7 @@ def init_db(hash_password_fn):
                     "ADM-001",
                     "admin@autoplate.com",
                     "admin",
-                    hash_password_fn("Admin@123"),
+                    hash_password_fn(initial_password),
                     "ADMIN",
                 ),
             )

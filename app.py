@@ -1,4 +1,5 @@
 import hashlib
+import html
 import os
 import secrets
 import time
@@ -17,6 +18,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image
 
+from backup import create_encrypted_backup
 from database import (
     get_db_connection,
     init_db,
@@ -952,7 +954,7 @@ if not st.session_state.logged_in:
                         f"""
                         <div class="login-header">
                             <h2>Verify OTP</h2>
-                            <p>A 6-digit OTP was sent to <strong>{st.session_state.reset_email}</strong></p>
+                            <p>A 6-digit OTP was sent to <strong>{html.escape(st.session_state.reset_email)}</strong></p>
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -1073,7 +1075,7 @@ st.markdown(
 with st.sidebar:
     st.header("Access Control")
     st.caption(f"Database: {db_label}")
-    st.success(f"Logged in as: **{st.session_state.username}** ({st.session_state.role})")
+    st.text(f"Logged in as: {st.session_state.username} ({st.session_state.role})")
     if st.button("Logout", use_container_width=True):
         st.session_state.logged_in = False
         st.session_state.username = ""
@@ -1135,7 +1137,7 @@ with tab_scan:
 
                 if detected_texts:
                     detected_text = " ".join(detected_texts)
-                    st.write(f"**Detected Text:** `{detected_text}`")
+                    st.text(f"Detected Text: {detected_text}")
 
                     conn = get_db_connection()
                     cur = conn.cursor()
@@ -1282,7 +1284,7 @@ if st.session_state.role == "ADMIN":
                             ),
                         )
                         conn.commit()
-                        st.success(f"{vehicle_type} **{clean_plate}** has been registered successfully.")
+                        st.success("Vehicle registered successfully.")
                     except Exception as e:
                         conn.rollback()
                         if is_unique_violation(e):
@@ -1326,6 +1328,57 @@ if st.session_state.role == "ADMIN":
         else:
             st.dataframe(df_logs, use_container_width=True)
 
+        st.markdown("---")
+        st.subheader("Encrypted Database Backup")
+        st.caption(
+            "The backup contains vehicle records, staff account hashes, and scan logs. "
+            "It excludes active password-reset codes. Keep the download and passphrase secure."
+        )
+        if not use_postgres():
+            st.warning(
+                "SQLite on the Streamlit host may be ephemeral. Configure DATABASE_URL "
+                "with a managed PostgreSQL database to preserve records across redeployments."
+            )
+        backup_password = st.text_input(
+            "Backup passphrase (at least 14 characters)",
+            type="password",
+            key="backup_passphrase",
+        )
+        backup_confirmation = st.text_input(
+            "Confirm backup passphrase",
+            type="password",
+            key="backup_passphrase_confirmation",
+        )
+        if st.button("Create Encrypted Backup", key="create_encrypted_backup"):
+            if len(backup_password) < 14:
+                st.error("Use a backup passphrase with at least 14 characters.")
+                st.session_state.pop("encrypted_backup_data", None)
+            elif backup_password != backup_confirmation:
+                st.error("The backup passphrases do not match.")
+                st.session_state.pop("encrypted_backup_data", None)
+            else:
+                try:
+                    st.session_state.encrypted_backup_data = create_encrypted_backup(
+                        get_db_connection,
+                        backup_password,
+                    )
+                    st.session_state.encrypted_backup_name = (
+                        f"autoplate-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.apbackup"
+                    )
+                    st.success("Encrypted backup created. Download it and store it securely.")
+                except Exception as exc:
+                    st.session_state.pop("encrypted_backup_data", None)
+                    st.error(f"Backup failed: {exc}")
+
+        if st.session_state.get("encrypted_backup_data"):
+            st.download_button(
+                "Download Encrypted Backup",
+                data=st.session_state.encrypted_backup_data,
+                file_name=st.session_state.encrypted_backup_name,
+                mime="application/octet-stream",
+                key="download_encrypted_backup",
+            )
+
     with tab_staff:
         st.subheader("Staff Management")
 
@@ -1364,7 +1417,7 @@ if st.session_state.role == "ADMIN":
                             ),
                         )
                         conn.commit()
-                        st.success(f"Account **{new_user.strip()}** created successfully.")
+                        st.success("Staff account created successfully.")
                     except Exception as e:
                         conn.rollback()
                         if is_unique_violation(e):
@@ -1444,7 +1497,7 @@ if st.session_state.role == "ADMIN":
                                     ),
                                 )
                             conn.commit()
-                            st.success(f"Account **{selected_username}** updated successfully.")
+                            st.success("Account updated successfully.")
                         except Exception as e:
                             conn.rollback()
                             if is_unique_violation(e):
