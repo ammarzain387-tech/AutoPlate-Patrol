@@ -1,7 +1,11 @@
 import hashlib
 import os
-import random
+import secrets
 import time
+import hmac
+import re
+import base64
+import binascii
 from datetime import datetime
 
 import cv2
@@ -25,175 +29,354 @@ from database import (
 # PAGE CONFIGURATION
 # ==========================================
 st.set_page_config(
-    page_title="AutoPlate Patrol — ANPR Command Center",
-    page_icon="🚔",
+    page_title="AutoPlate Patrol — ANPR Operations",
+    page_icon="◉",
     layout="wide",
 )
 
 # ==========================================
-# CUSTOM TACTICAL COMMAND CENTER THEME & GRAPHICS
+# AUTOPLATE OPERATIONS-MAP THEME
 # ==========================================
 st.markdown(
     """
+    <!--
+    THESIS: A midnight operations map for fast ANPR decisions, replacing the generic tactical dashboard.
+    OWN-WORLD: Midnight-blue enamel, porcelain labels, disciplined linework, and scarlet/amber/cobalt status routes.
+    STORY: Officers see the source, scan, result, and record in one clear operational route.
+    FIRST VIEWPORT: A compact command masthead anchors the page above a single navigation rail and the active work surface.
+    FORM: Checkpoint transit-map direction; direct route-line staging with precise, data-led controls.
+    -->
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Azeret+Mono:wght@500;600&display=swap');
+
+    :root {
+        --navy-950: #07111f;
+        --navy-900: #0a1728;
+        --navy-850: #0d1b2d;
+        --navy-800: #11243a;
+        --porcelain: #edf5f7;
+        --mist: #aebdc8;
+        --line: #31516b;
+        --scarlet: #e05a47;
+        --amber: #e7b85b;
+        --cobalt: #4d82db;
+        --green: #56b98b;
+    }
+
+    html, body, [class*="css"] {
+        font-family: "Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
     .stApp {
-        background:
-            radial-gradient(circle at 12% 18%, rgba(0, 212, 255, 0.14), transparent 32%),
-            radial-gradient(circle at 88% 12%, rgba(255, 59, 92, 0.12), transparent 30%),
-            radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.08), transparent 35%),
-            linear-gradient(rgba(0, 212, 255, 0.04) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(0, 212, 255, 0.04) 1px, transparent 1px),
-            linear-gradient(135deg, #060913 0%, #0b1224 50%, #070d1a 100%);
-        background-size: 100% 100%, 100% 100%, 100% 100%, 42px 42px, 42px 42px, 100% 100%;
-        color: #e6f1ff;
+        background: linear-gradient(135deg, #07111f 0%, #091525 58%, #07101d 100%);
+        color: var(--porcelain);
+    }
+
+    .block-container {
+        max-width: 1440px;
+        padding-top: 1.25rem;
+        padding-bottom: 3rem;
     }
 
     section[data-testid="stSidebar"] {
-        background: rgba(8, 14, 28, 0.88) !important;
-        backdrop-filter: blur(14px);
-        border-right: 1px solid rgba(0, 212, 255, 0.22);
+        background: rgba(7, 17, 31, 0.96) !important;
+        border-right: 1px solid var(--line);
+    }
+
+    section[data-testid="stSidebar"] > div {
+        padding-top: 1.25rem;
     }
 
     header[data-testid="stHeader"] {
         background: transparent !important;
     }
 
-    .anpr-banner {
+    .operations-header {
         position: relative;
-        padding: 24px 28px;
-        border-radius: 16px;
-        background: linear-gradient(120deg, rgba(10, 22, 46, 0.85), rgba(14, 30, 58, 0.65));
-        border: 1px solid rgba(0, 212, 255, 0.35);
-        box-shadow: 0 0 28px rgba(0, 212, 255, 0.12), inset 0 0 20px rgba(0, 212, 255, 0.05);
-        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 104px;
         margin-bottom: 18px;
-        text-align: center;
+        padding: 18px 22px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background:
+            linear-gradient(90deg, transparent 0 68%, rgba(224, 90, 71, 0.09) 68% 68.35%, transparent 68.35%),
+            linear-gradient(135deg, rgba(17, 36, 58, 0.96), rgba(9, 21, 37, 0.96));
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24);
+        overflow: hidden;
     }
-    .anpr-banner::before {
+
+    .operations-header::after {
         content: "";
         position: absolute;
-        top: 0;
-        left: -40%;
-        width: 40%;
-        height: 3px;
-        background: linear-gradient(90deg, transparent, #00d4ff, #ff3b5c, transparent);
-        animation: patrolScan 3.5s linear infinite;
+        width: 240px;
+        height: 240px;
+        right: -70px;
+        bottom: -174px;
+        border: 28px solid rgba(77, 130, 219, 0.12);
+        border-radius: 50%;
     }
-    @keyframes patrolScan {
-        0% { left: -40%; }
-        100% { left: 100%; }
+
+    .operations-brand {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        position: relative;
+        z-index: 1;
     }
-    .anpr-title {
-        font-size: 2rem;
-        font-weight: 800;
-        letter-spacing: 1.5px;
+
+    .operations-mark {
+        width: 62px;
+        height: 62px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--porcelain);
+        border-radius: 50%;
+        position: relative;
+    }
+
+    .operations-mark::before,
+    .operations-mark::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+    }
+
+    .operations-mark::before {
+        width: 42px;
+        height: 42px;
+        border: 5px solid var(--scarlet);
+    }
+
+    .operations-mark::after {
+        width: 8px;
+        height: 8px;
+        background: var(--amber);
+    }
+
+    .operations-eyebrow,
+    .operations-status,
+    .login-header p,
+    [data-testid="stCaptionContainer"] {
+        font-family: "Azeret Mono", monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .operations-eyebrow {
+        color: var(--amber);
+        font-size: 0.68rem;
+        margin-bottom: 5px;
+    }
+
+    .operations-name {
         margin: 0;
-        background: linear-gradient(90deg, #ffffff, #00d4ff, #7dd3fc);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
+        font-size: clamp(1.55rem, 3vw, 2.35rem);
+        line-height: 1;
+        letter-spacing: -0.04em;
+        font-weight: 800;
     }
-    .anpr-subtitle {
-        color: #94a3b8;
-        font-size: 0.9rem;
-        letter-spacing: 2px;
-        margin: 6px 0 0 0;
+
+    .operations-status {
+        display: flex;
+        gap: 18px;
+        position: relative;
+        z-index: 1;
+        color: var(--mist);
+        font-size: 0.66rem;
     }
-    .anpr-badge {
-        display: inline-block;
-        margin-top: 10px;
-        padding: 4px 12px;
-        border-radius: 999px;
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 1px;
-        color: #00f5d4;
-        background: rgba(0, 245, 212, 0.1);
-        border: 1px solid rgba(0, 245, 212, 0.4);
+
+    .operations-status span {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .operations-status b {
+        color: var(--porcelain);
+        font-size: 0.75rem;
+    }
+
+    .operations-status .active {
+        color: var(--green);
     }
 
     .login-header {
         text-align: center;
-        margin-bottom: 10px;
+        margin-bottom: 18px;
     }
     .login-header h2 {
         margin: 0;
-        font-size: 1.45rem;
-        font-weight: 700;
-        color: #e6f1ff;
-        letter-spacing: 0.5px;
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: var(--porcelain);
+        letter-spacing: -0.02em;
     }
     .login-header p {
         margin: 4px 0 0 0;
-        font-size: 0.85rem;
-        color: #94a3b8;
+        color: var(--mist);
+        font-size: 0.68rem;
     }
 
     div[data-testid="stButton"] button[kind="tertiary"] {
-        color: #b8dcff !important;
-        font-size: 0.9rem !important;
-        font-weight: 500 !important;
-        text-decoration: underline;
+        color: var(--mist) !important;
+        font-size: 0.82rem !important;
+        font-weight: 700 !important;
         background: transparent !important;
         border: none !important;
         box-shadow: none !important;
     }
     div[data-testid="stButton"] button[kind="tertiary"]:hover {
-        color: #ffffff !important;
+        color: var(--porcelain) !important;
         background: transparent !important;
         box-shadow: none !important;
         transform: none !important;
     }
 
     .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-        background: rgba(10, 18, 36, 0.65);
-        padding: 6px;
-        border-radius: 12px;
-        border: 1px solid rgba(0, 212, 255, 0.18);
+        gap: 0;
+        background: transparent;
+        padding: 0 0 8px 0;
+        border-radius: 0;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 16px;
     }
     .stTabs [data-baseweb="tab"] {
-        border-radius: 8px;
-        padding: 8px 18px;
-        color: #cbd5e1;
+        border-radius: 0;
+        padding: 12px 18px;
+        color: var(--mist);
         font-weight: 600;
         transition: all 0.2s ease;
+        border-bottom: 2px solid transparent;
     }
     .stTabs [aria-selected="true"] {
-        background: linear-gradient(90deg, rgba(0, 212, 255, 0.25), rgba(37, 99, 235, 0.35)) !important;
-        color: #ffffff !important;
-        border: 1px solid rgba(0, 212, 255, 0.55) !important;
+        background: transparent !important;
+        color: var(--porcelain) !important;
+        border: 0 !important;
+        border-bottom: 2px solid var(--scarlet) !important;
     }
 
     div[data-testid="stForm"], div[data-testid="stMetric"] {
-        background: rgba(11, 20, 40, 0.72);
-        border: 1px solid rgba(0, 212, 255, 0.22);
-        border-radius: 14px;
+        background: rgba(13, 27, 45, 0.92);
+        border: 1px solid var(--line);
+        border-radius: 4px;
         padding: 20px;
-        backdrop-filter: blur(10px);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18);
+    }
+
+    div[data-testid="stMetric"] {
+        position: relative;
+        overflow: hidden;
+    }
+
+    div[data-testid="stMetric"]::after {
+        content: "";
+        position: absolute;
+        left: 20px;
+        right: 20px;
+        bottom: 0;
+        height: 3px;
+        background: var(--cobalt);
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: var(--mist);
+        font-family: "Azeret Mono", monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: var(--porcelain);
+        font-weight: 800;
     }
 
     .stButton > button:not([kind="tertiary"]),
     div[data-testid="stFormSubmitButton"] > button {
-        background: linear-gradient(90deg, #0077b6, #00b4d8);
+        background: var(--scarlet);
         color: #ffffff;
-        border: 1px solid rgba(0, 212, 255, 0.5);
-        border-radius: 10px;
+        border: 1px solid #f07a67;
+        border-radius: 3px;
         font-weight: 700;
-        letter-spacing: 0.5px;
-        transition: transform 0.15s ease, box-shadow 0.2s ease;
+        letter-spacing: 0.02em;
+        transition: background 0.16s ease, transform 0.16s ease;
     }
     .stButton > button:not([kind="tertiary"]):hover,
     div[data-testid="stFormSubmitButton"] > button:hover {
-        box-shadow: 0 0 18px rgba(0, 212, 255, 0.55);
+        background: #ef6955;
         transform: translateY(-1px);
         color: #ffffff;
     }
 
     div[data-testid="stDataFrame"] {
-        border: 1px solid rgba(0, 212, 255, 0.25);
-        border-radius: 12px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
         overflow: hidden;
+    }
+
+    [data-testid="stFileUploader"],
+    [data-testid="stCameraInput"] {
+        border: 1px dashed var(--line);
+        border-radius: 4px;
+        background: rgba(17, 36, 58, 0.45);
+        padding: 12px;
+    }
+
+    .stTextInput input,
+    .stTextArea textarea,
+    .stSelectbox [data-baseweb="select"] > div {
+        background: rgba(7, 17, 31, 0.92) !important;
+        border-color: var(--line) !important;
+        border-radius: 3px !important;
+        color: var(--porcelain) !important;
+    }
+
+    [role="radiogroup"] label {
+        background: rgba(17, 36, 58, 0.48);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        padding: 8px 12px;
+    }
+
+    .stAlert {
+        border-radius: 3px;
+    }
+
+    hr {
+        border-color: var(--line);
+    }
+
+    @media (max-width: 760px) {
+        .operations-header {
+            align-items: flex-start;
+            min-height: 92px;
+            padding: 16px;
+        }
+        .operations-mark {
+            width: 48px;
+            height: 48px;
+        }
+        .operations-mark::before {
+            width: 32px;
+            height: 32px;
+            border-width: 4px;
+        }
+        .operations-status {
+            display: none;
+        }
+        .block-container {
+            padding-left: 1rem;
+            padding-right: 1rem;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            transition-duration: 0.01ms !important;
+            animation-duration: 0.01ms !important;
+        }
     }
     </style>
     """,
@@ -209,7 +392,25 @@ OTP_EXPIRY_SECONDS = 600
 
 
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode()).hexdigest()
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 240_000)
+    return "pbkdf2_sha256$240000$" + base64.urlsafe_b64encode(salt).decode("ascii").rstrip("=") + "$" + base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def verify_password(password: str, stored: str) -> bool:
+    if not stored:
+        return False
+    if stored.startswith("pbkdf2_sha256$"):
+        try:
+            _, iterations_text, salt_text, digest_text = stored.split("$", 3)
+            iterations = int(iterations_text)
+            salt = base64.urlsafe_b64decode(salt_text + "=" * (-len(salt_text) % 4))
+            expected = base64.urlsafe_b64decode(digest_text + "=" * (-len(digest_text) % 4))
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, binascii.Error):
+            return False
+    return hmac.compare_digest(hashlib.sha256(password.encode("utf-8")).hexdigest(), stored)
 
 
 def fetch_dataframe(query: str, params=()):
@@ -223,16 +424,15 @@ def fetch_dataframe(query: str, params=()):
 
 
 def get_brevo_credentials():
-    api_key = (
-        st.secrets["BREVO_API_KEY"]
-        if "BREVO_API_KEY" in st.secrets
-        else os.getenv("BREVO_API_KEY")
-    )
-    sender_email = (
-        st.secrets["BREVO_SENDER_EMAIL"]
-        if "BREVO_SENDER_EMAIL" in st.secrets
-        else os.getenv("BREVO_SENDER_EMAIL")
-    )
+    api_key = None
+    sender_email = None
+    try:
+        api_key = st.secrets.get("BREVO_API_KEY")
+        sender_email = st.secrets.get("BREVO_SENDER_EMAIL")
+    except Exception:
+        pass
+    api_key = str(api_key).strip() if api_key else os.getenv("BREVO_API_KEY")
+    sender_email = str(sender_email).strip() if sender_email else os.getenv("BREVO_SENDER_EMAIL")
     return api_key, sender_email
 
 
@@ -299,7 +499,7 @@ def send_username_email(to_email: str, username: str):
         return False, f"Failed to send email: {e}"
 
 def issue_and_send_otp(email: str):
-    otp_code = f"{random.randint(100000, 999999)}"
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
     now_ts = int(time.time())
     expires_ts = now_ts + OTP_EXPIRY_SECONDS
 
@@ -339,7 +539,7 @@ def render_resend_countdown(remaining_seconds: int):
                     timeLeft -= 1;
                     setTimeout(tick, 1000);
                 }} else {{
-                    el.innerHTML = "✅ You can now click <strong style='color:#00f5d4;'>Resend OTP</strong> below.";
+                    el.innerHTML = "Ready to resend. Use <strong style='color:#56b98b;'>Resend OTP</strong> below.";
                 }}
             }}
             tick();
@@ -360,7 +560,7 @@ def load_ocr():
     return easyocr.Reader(["en"])
 
 
-reader = load_ocr()
+reader = None
 
 
 # ==========================================
@@ -390,10 +590,19 @@ if "otp_sent_at" not in st.session_state:
 # ==========================================
 st.markdown(
     """
-    <div class="anpr-banner">
-    <div class="anpr-title">🚔 AUTOPLATE PATROL — ANPR COMMAND CENTER</div>
-        <div class="anpr-subtitle">AUTOMATED STOLEN &amp; WANTED VEHICLE RECOGNITION SYSTEM</div>
-        <div class="anpr-badge">● LIVE SYSTEM ONLINE &nbsp;|&nbsp; REAL-TIME OCR ENGINE</div>
+    <div class="operations-header">
+        <div class="operations-brand">
+            <div class="operations-mark"></div>
+            <div>
+                <div class="operations-eyebrow">ANPR Operations Desk</div>
+                <h1 class="operations-name">AutoPlate Patrol</h1>
+            </div>
+        </div>
+        <div class="operations-status">
+            <span>Engine <b class="active">● Active</b></span>
+            <span>Mode <b>Recognition</b></span>
+            <span>Registry <b>Connected</b></span>
+        </div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -414,7 +623,7 @@ if not st.session_state.logged_in:
                 st.markdown(
                     """
                     <div class="login-header">
-                        <h2>🔒 Officer Sign In</h2>
+                        <h2>Officer Sign In</h2>
                         <p>Enter your credentials to access the ANPR Command Center</p>
                     </div>
                     """,
@@ -432,9 +641,16 @@ if not st.session_state.logged_in:
                         (u_in.strip(),),
                     )
                     user = cur.fetchone()
-                    conn.close()
 
-                    if user and user[3] == hash_password(p_in):
+                    if user and verify_password(p_in, user[3]):
+                        if not str(user[3]).startswith("pbkdf2_sha256$"):
+                            cur = conn.cursor()
+                            cur.execute(
+                                f"UPDATE users SET password = {ph()} WHERE username = {ph()}",
+                                (hash_password(p_in), user[0]),
+                            )
+                            conn.commit()
+                        conn.close()
                         st.session_state.logged_in = True
                         st.session_state.username = user[0]
                         st.session_state.role = user[1]
@@ -443,6 +659,7 @@ if not st.session_state.logged_in:
                         st.session_state.otp_step = "email"
                         st.rerun()
                     else:
+                        conn.close()
                         st.error("Invalid username or password.")
 
             col_fp, col_fu = st.columns(2)
@@ -461,7 +678,7 @@ if not st.session_state.logged_in:
                 st.markdown(
                     """
                     <div class="login-header">
-                        <h2>🆔 Recover Username</h2>
+                        <h2>Recover Username</h2>
                         <p>Enter your registered email to receive your username</p>
                     </div>
                     """,
@@ -545,7 +762,7 @@ if not st.session_state.logged_in:
                     st.markdown(
                         f"""
                         <div class="login-header">
-                            <h2>📩 Verify OTP</h2>
+                            <h2>Verify OTP</h2>
                             <p>A 6-digit OTP was sent to <strong>{st.session_state.reset_email}</strong></p>
                         </div>
                         """,
@@ -581,7 +798,7 @@ if not st.session_state.logged_in:
                                 st.error("No active OTP found. Please resend OTP.")
                             elif now_ts > otp_row[2]:
                                 st.error("OTP has expired. Please click Resend OTP.")
-                            elif otp_input.strip() != otp_row[1]:
+                            elif not hmac.compare_digest(str(otp_input.strip()), str(otp_row[1])):
                                 st.error("Invalid OTP code. Please try again.")
                             else:
                                 cur.execute(
@@ -643,7 +860,7 @@ if not st.session_state.logged_in:
 # SIDEBAR (SHOWN AFTER LOGIN)
 # ==========================================
 with st.sidebar:
-    st.header("🔒 Access Control")
+    st.header("Access Control")
     st.caption(f"Database: {db_label}")
     st.success(f"Logged in as: **{st.session_state.username}** ({st.session_state.role})")
     if st.button("Logout", use_container_width=True):
@@ -661,15 +878,15 @@ with st.sidebar:
 # ==========================================
 if st.session_state.role == "ADMIN":
     tab_scan, tab_register, tab_audit, tab_staff = st.tabs([
-        "🔍 Scan Vehicle Image",
-        "📝 Register Wanted Vehicle",
-        "📊 Audit Reports",
-        "👥 Staff Management",
+        "Scan Vehicle",
+        "Wanted Registry",
+        "Audit Reports",
+        "Staff",
     ])
 else:
     tab_scan, tab_history = st.tabs([
-        "🔍 Scan Vehicle Image",
-        "🕒 My Search History",
+        "Scan Vehicle",
+        "Search History",
     ])
 
 
@@ -677,7 +894,7 @@ else:
 # TAB: SCAN VEHICLE IMAGE (ALL ROLES)
 # ------------------------------------------
 with tab_scan:
-    st.subheader("🔍 Automated License Plate Detection")
+    st.subheader("Automated License Plate Detection")
     input_mode = st.radio(
         "Select Input Source",
         ["📁 Upload Image", "📷 Live Camera"],
@@ -699,6 +916,8 @@ with tab_scan:
             with st.spinner("Running OCR Engine..."):
                 img_np = np.array(image)
                 gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+                if reader is None:
+                    reader = load_ocr()
                 results = reader.readtext(gray)
 
                 detected_texts = [res[1].upper().strip() for res in results if res[2] > 0.3]
@@ -762,7 +981,7 @@ with tab_scan:
 # ------------------------------------------
 if st.session_state.role != "ADMIN":
     with tab_history:
-        st.subheader("🕒 My Vehicle Search History")
+        st.subheader("My Vehicle Search History")
         df_history = fetch_dataframe(
             f"""
             SELECT plate_number AS "Plate Number",
@@ -795,7 +1014,7 @@ if st.session_state.role != "ADMIN":
 # ------------------------------------------
 if st.session_state.role == "ADMIN":
     with tab_register:
-        st.subheader("📝 Register Wanted / Stolen Vehicle")
+        st.subheader("Register Wanted / Stolen Vehicle")
         with st.form("register_vehicle_form", clear_on_submit=True):
             col1, col2 = st.columns(2)
             with col1:
@@ -863,7 +1082,7 @@ if st.session_state.role == "ADMIN":
                         conn.close()
 
     with tab_audit:
-        st.subheader("📊 Wanted Vehicle Registry & Audit Report")
+        st.subheader("Wanted Vehicle Registry & Audit Report")
         df_vehicles = fetch_dataframe("SELECT * FROM stolen_vehicles ORDER BY id DESC")
 
         if df_vehicles.empty:
@@ -880,7 +1099,7 @@ if st.session_state.role == "ADMIN":
             )
 
         st.markdown("---")
-        st.subheader("🕒 All Staff Scan Logs")
+        st.subheader("All Staff Scan Logs")
         df_logs = fetch_dataframe(
             """
             SELECT id, username AS "Staff Username",
@@ -897,7 +1116,7 @@ if st.session_state.role == "ADMIN":
             st.dataframe(df_logs, use_container_width=True)
 
     with tab_staff:
-        st.subheader("👥 Staff Management")
+        st.subheader("Staff Management")
 
         with st.form("add_staff_form", clear_on_submit=True):
             st.markdown("**Add New Staff Member**")

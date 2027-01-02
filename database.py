@@ -9,9 +9,17 @@ except ImportError:
 
 
 def get_db_url():
-    if "DATABASE_URL" in st.secrets:
-        return st.secrets["DATABASE_URL"]
-    return os.getenv("DATABASE_URL")
+    try:
+        secrets_store = st.secrets
+        value = secrets_store.get("DATABASE_URL")
+        if value:
+            value = str(value).strip()
+            if value:
+                return value
+    except Exception:
+        pass
+    value = os.getenv("DATABASE_URL")
+    return value.strip() if value and value.strip() else None
 
 
 def use_postgres() -> bool:
@@ -91,8 +99,16 @@ def init_db(hash_password_fn):
             )
         """)
 
-        cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
-        if not cur.fetchone():
+        cur.execute(
+            "SELECT id FROM users WHERE role = 'ADMIN' OR username = 'admin' OR email = 'admin@autoplate.com' LIMIT 1"
+        )
+        existing_admin = cur.fetchone()
+        if existing_admin:
+            cur.execute(
+                "UPDATE users SET role = 'ADMIN' WHERE id = %s",
+                (existing_admin[0],),
+            )
+        else:
             cur.execute(
                 """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
@@ -159,8 +175,16 @@ def init_db(hash_password_fn):
             )
         """)
 
-        cur.execute("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1")
-        if not cur.fetchone():
+        cur.execute(
+            "SELECT id FROM users WHERE role = 'ADMIN' OR username = 'admin' OR email = 'admin@autoplate.com' LIMIT 1"
+        )
+        existing_admin = cur.fetchone()
+        if existing_admin:
+            cur.execute(
+                "UPDATE users SET role = 'ADMIN' WHERE id = ?",
+                (existing_admin[0],),
+            )
+        else:
             cur.execute(
                 """
                 INSERT INTO users (full_name, belt_number, email, username, password, role)
