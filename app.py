@@ -73,9 +73,93 @@ st.markdown(
     }
 
     .block-container {
+        position: relative;
+        z-index: 1;
         max-width: 1440px;
         padding-top: 1.25rem;
         padding-bottom: 3rem;
+    }
+
+    .patrol-wallpaper {
+        position: fixed;
+        z-index: 0;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        background:
+            radial-gradient(ellipse at 84% 17%, rgba(77, 130, 219, 0.15), transparent 34%),
+            radial-gradient(ellipse at 10% 78%, rgba(224, 90, 71, 0.08), transparent 31%),
+            linear-gradient(135deg, #07111f 0%, #091525 58%, #07101d 100%);
+    }
+
+    .patrol-wallpaper__routes {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0.58;
+    }
+
+    .patrol-wallpaper__route {
+        fill: none;
+        stroke: rgba(91, 145, 197, 0.28);
+        stroke-width: 1.15;
+        vector-effect: non-scaling-stroke;
+    }
+
+    .patrol-wallpaper__route--active {
+        stroke: rgba(224, 90, 71, 0.4);
+        stroke-width: 1.5;
+        stroke-dasharray: 9 22;
+        animation: patrol-route-flow 34s linear infinite;
+    }
+
+    .patrol-wallpaper__station {
+        fill: #0a1728;
+        stroke: rgba(174, 189, 200, 0.55);
+        stroke-width: 1.5;
+        vector-effect: non-scaling-stroke;
+    }
+
+    .patrol-wallpaper__station--active {
+        fill: var(--amber);
+        stroke: rgba(231, 184, 91, 0.3);
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: patrol-station-pulse 4.8s ease-in-out infinite;
+    }
+
+    .patrol-wallpaper__beam {
+        position: absolute;
+        top: -30%;
+        bottom: -30%;
+        left: -32%;
+        width: 22%;
+        opacity: 0.42;
+        transform: skewX(-18deg);
+        background: linear-gradient(
+            90deg,
+            transparent,
+            rgba(77, 130, 219, 0.025) 28%,
+            rgba(77, 130, 219, 0.075) 50%,
+            rgba(77, 130, 219, 0.025) 72%,
+            transparent
+        );
+        animation: patrol-map-sweep 28s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+    }
+
+    @keyframes patrol-route-flow {
+        to { stroke-dashoffset: -310; }
+    }
+
+    @keyframes patrol-station-pulse {
+        0%, 100% { opacity: 0.65; transform: scale(0.82); }
+        50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    @keyframes patrol-map-sweep {
+        from { transform: translateX(0) skewX(-18deg); }
+        to { transform: translateX(690%) skewX(-18deg); }
     }
 
     section[data-testid="stSidebar"] {
@@ -376,6 +460,11 @@ st.markdown(
         * {
             transition-duration: 0.01ms !important;
             animation-duration: 0.01ms !important;
+        }
+        .patrol-wallpaper__route--active,
+        .patrol-wallpaper__station--active,
+        .patrol-wallpaper__beam {
+            animation: none !important;
         }
     }
     </style>
@@ -854,6 +943,28 @@ if not st.session_state.logged_in:
         )
 
     st.stop()
+
+st.markdown(
+    """
+    <div class="patrol-wallpaper" aria-hidden="true">
+        <svg class="patrol-wallpaper__routes" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+            <path class="patrol-wallpaper__route" d="M-90 160H250L380 290H650L790 150H1110L1280 320H1530" />
+            <path class="patrol-wallpaper__route" d="M-100 690H230L390 530H600L760 690H990L1140 540H1510" />
+            <path class="patrol-wallpaper__route" d="M190 -80V210L340 360V610L210 740V990" />
+            <path class="patrol-wallpaper__route" d="M1160 -100V170L1020 310V540L1200 720V1000" />
+            <path class="patrol-wallpaper__route patrol-wallpaper__route--active" d="M-80 420H310L470 260H820L960 400H1210L1530 80" />
+            <path class="patrol-wallpaper__route patrol-wallpaper__route--active" d="M80 980V740L250 570H510L650 430H910L1080 260H1470" />
+            <circle class="patrol-wallpaper__station" cx="310" cy="420" r="5" />
+            <circle class="patrol-wallpaper__station" cx="820" cy="260" r="5" />
+            <circle class="patrol-wallpaper__station patrol-wallpaper__station--active" cx="960" cy="400" r="5" />
+            <circle class="patrol-wallpaper__station" cx="510" cy="570" r="5" />
+            <circle class="patrol-wallpaper__station patrol-wallpaper__station--active" cx="1080" cy="260" r="5" />
+        </svg>
+        <div class="patrol-wallpaper__beam"></div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # ==========================================
