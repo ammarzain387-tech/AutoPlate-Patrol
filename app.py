@@ -170,6 +170,15 @@ st.markdown(
         to { transform: translateX(690%) skewX(-18deg); }
     }
 
+    @keyframes patrol-panel-arrive {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes patrol-skeleton-shimmer {
+        to { background-position: -200% 0; }
+    }
+
     section[data-testid="stSidebar"] {
         background: rgba(7, 17, 31, 0.96) !important;
         border-right: 1px solid var(--line);
@@ -410,6 +419,9 @@ st.markdown(
         border: 0 !important;
         border-bottom: 2px solid var(--scarlet) !important;
     }
+    .stTabs [role="tabpanel"] {
+        animation: patrol-panel-arrive 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
 
     div[data-testid="stForm"], div[data-testid="stMetric"] {
         background: rgba(13, 27, 45, 0.92);
@@ -469,6 +481,61 @@ st.markdown(
         overflow: hidden;
     }
 
+    .loading-skeleton {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+        min-height: 9rem;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: rgba(13, 27, 45, 0.72);
+    }
+
+    .loading-skeleton__line {
+        display: block;
+        height: 13px;
+        border-radius: 2px;
+        background: linear-gradient(
+            90deg,
+            rgba(49, 81, 107, 0.35) 20%,
+            rgba(91, 145, 197, 0.48) 48%,
+            rgba(49, 81, 107, 0.35) 76%
+        );
+        background-size: 200% 100%;
+        animation: patrol-skeleton-shimmer 1.2s ease-in-out infinite;
+    }
+
+    .loading-skeleton__line:nth-child(3) { width: 82%; }
+    .loading-skeleton__line:nth-child(4) { width: 56%; }
+
+    .loading-skeleton__sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .st-key-scan_output {
+        min-height: 9rem;
+    }
+
+    div[data-testid="stImage"] {
+        display: grid;
+        min-height: clamp(16rem, 36vw, 24rem);
+        place-items: center;
+    }
+
+    div[data-testid="stImage"] img {
+        max-height: 55vh;
+        object-fit: contain;
+    }
+
     [data-testid="stFileUploader"],
     [data-testid="stCameraInput"] {
         border: 1px dashed var(--line);
@@ -523,6 +590,25 @@ st.markdown(
             padding-left: 1rem;
             padding-right: 1rem;
         }
+        .stTabs [data-baseweb="tab-list"] {
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            scrollbar-width: thin;
+        }
+        .stTabs [data-baseweb="tab"] {
+            min-height: 44px;
+            padding: 10px 12px;
+            white-space: nowrap;
+        }
+        div[data-testid="stForm"] {
+            padding: 16px;
+        }
+        div[data-testid="stImage"] {
+            min-height: clamp(14rem, 54vw, 21rem);
+        }
+        div[data-testid="stImage"] img {
+            max-height: 50vh;
+        }
         .patrol-arrival {
             height: 34px;
             margin-top: -5px;
@@ -530,6 +616,25 @@ st.markdown(
         .patrol-arrival__vehicle {
             width: 50px;
             height: 30px;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .operations-header {
+            padding: 12px;
+        }
+        .operations-brand {
+            gap: 10px;
+        }
+        .operations-name {
+            font-size: clamp(1.35rem, 7vw, 1.8rem);
+            line-height: 1.08;
+        }
+        .stTabs [data-baseweb="tab"] {
+            padding: 9px 10px;
+        }
+        [role="radiogroup"] {
+            flex-wrap: wrap;
         }
     }
 
@@ -547,6 +652,10 @@ st.markdown(
             animation: none !important;
             opacity: 1;
             transform: translateX(-50%);
+        }
+        .loading-skeleton__line {
+            animation: none !important;
+            background-position: 0 0;
         }
     }
     </style>
@@ -619,6 +728,24 @@ def fetch_paginated_dataframe(query: str, params=(), page: int = 0, page_size: i
     return page_df, total
 
 
+def render_loading_skeleton(placeholder, label: str, rows: int = 4):
+    safe_label = html.escape(label, quote=True)
+    line_count = min(8, max(2, int(rows)))
+    skeleton_lines = "\n".join(
+        '<span class="loading-skeleton__line" aria-hidden="true"></span>'
+        for _ in range(line_count)
+    )
+    placeholder.markdown(
+        f"""
+        <div class="loading-skeleton" role="status" aria-busy="true" aria-label="{safe_label}">
+            <span class="loading-skeleton__sr-only">{safe_label}</span>
+            {skeleton_lines}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def render_pagination_controls(total: int, state_key: str, page_size: int = TABLE_PAGE_SIZE):
     if total <= 0:
         return
@@ -634,6 +761,7 @@ def render_pagination_controls(total: int, state_key: str, page_size: int = TABL
             use_container_width=True,
         ):
             st.session_state[state_key] = page - 1
+            st.session_state[f"{state_key}_loading"] = True
             st.rerun()
     with caption_col:
         st.caption(f"Page {page + 1} of {page_count} · {total:,} records")
@@ -645,6 +773,7 @@ def render_pagination_controls(total: int, state_key: str, page_size: int = TABL
             use_container_width=True,
         ):
             st.session_state[state_key] = page + 1
+            st.session_state[f"{state_key}_loading"] = True
             st.rerun()
 
 
@@ -1188,80 +1317,122 @@ with tab_scan:
     else:
         image_source = st.camera_input("Capture Vehicle Plate via Camera")
 
-    if image_source is not None:
-        image = Image.open(image_source).convert("RGB")
-        if input_mode == "📁 Upload Image":
-            st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
+    image = Image.open(image_source).convert("RGB") if image_source is not None else None
+    if image is not None and input_mode == "📁 Upload Image":
+        st.image(image, caption="Uploaded Vehicle Image", use_container_width=True)
 
-        if st.button("Scan License Plate", use_container_width=True):
+    scan_requested = image is not None and st.button(
+        "Scan License Plate",
+        use_container_width=True,
+    )
+    with st.container(key="scan_output"):
+        scan_output = st.empty()
+        if not scan_requested:
+            if image is None:
+                scan_output.info(
+                    "Upload a vehicle photo or capture a plate with the camera to begin a scan."
+                )
+            else:
+                scan_output.caption(
+                    "Your scan result and registry match will appear here after scanning."
+                )
+        else:
+            render_loading_skeleton(scan_output, "Reading the plate and checking the registry")
             with st.spinner("Running OCR Engine..."):
                 img_np = np.array(image)
                 gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
                 if reader is None:
                     reader = load_ocr()
                 results = reader.readtext(gray)
+                detected_texts = [
+                    res[1].upper().strip() for res in results if res[2] > 0.3
+                ]
 
-                detected_texts = [res[1].upper().strip() for res in results if res[2] > 0.3]
-
-                if detected_texts:
-                    detected_text = " ".join(detected_texts)
+            if detected_texts:
+                detected_text = " ".join(detected_texts)
+                with scan_output.container():
                     st.text(f"Detected Text: {detected_text}")
+                    with st.status(
+                        "Checking the wanted registry and saving this scan...",
+                        expanded=False,
+                    ) as save_status:
+                        conn = get_db_connection()
+                        try:
+                            cur = conn.cursor()
+                            matched_record = None
+                            clean_detected = normalize_plate(detected_text)
+                            if 3 <= len(clean_detected) <= 40:
+                                candidates = sorted(
+                                    {
+                                        clean_detected[start:start + length]
+                                        for length in range(3, len(clean_detected) + 1)
+                                        for start in range(len(clean_detected) - length + 1)
+                                    },
+                                    key=lambda candidate: (-len(candidate), candidate),
+                                )
+                                if candidates:
+                                    placeholders = ", ".join(ph() for _ in candidates)
+                                    cur.execute(
+                                        f"""
+                                        SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
+                                               engine_number, chassis_number, owner_name, fir_number, status
+                                        FROM stolen_vehicles
+                                        WHERE normalized_plate IN ({placeholders})
+                                        ORDER BY LENGTH(normalized_plate) DESC
+                                        LIMIT 1
+                                        """,
+                                        tuple(candidates),
+                                    )
+                                    matched_record = cur.fetchone()
+                            elif len(clean_detected) > 40:
+                                cur.execute(
+                                    f"""
+                                    SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
+                                           engine_number, chassis_number, owner_name, fir_number, status
+                                    FROM stolen_vehicles
+                                    WHERE normalized_plate <> ''
+                                      AND {ph()} LIKE '%' || normalized_plate || '%'
+                                    ORDER BY LENGTH(normalized_plate) DESC
+                                    LIMIT 1
+                                    """,
+                                    (clean_detected,),
+                                )
+                                matched_record = cur.fetchone()
 
-                    conn = get_db_connection()
-                    cur = conn.cursor()
-                    matched_record = None
-                    clean_detected = normalize_plate(detected_text)
-                    if 3 <= len(clean_detected) <= 40:
-                        candidates = sorted(
-                            {
-                                clean_detected[start:start + length]
-                                for length in range(3, len(clean_detected) + 1)
-                                for start in range(len(clean_detected) - length + 1)
-                            },
-                            key=lambda candidate: (-len(candidate), candidate),
-                        )
-                        if candidates:
-                            placeholders = ", ".join(ph() for _ in candidates)
+                            logged_plate = matched_record[0] if matched_record else detected_text
+                            scan_status = (
+                                (matched_record[8] or "WANTED")
+                                if matched_record
+                                else "NOT WANTED"
+                            )
+                            scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                             cur.execute(
                                 f"""
-                                SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
-                                       engine_number, chassis_number, owner_name, fir_number, status
-                                FROM stolen_vehicles
-                                WHERE normalized_plate IN ({placeholders})
-                                ORDER BY LENGTH(normalized_plate) DESC
-                                LIMIT 1
+                                INSERT INTO scan_logs (username, plate_number, status, scanned_at)
+                                VALUES ({ph()}, {ph()}, {ph()}, {ph()})
                                 """,
-                                tuple(candidates),
+                                (
+                                    st.session_state.username,
+                                    logged_plate,
+                                    scan_status,
+                                    scan_time,
+                                ),
                             )
-                            matched_record = cur.fetchone()
-                    elif len(clean_detected) > 40:
-                        cur.execute(
-                            f"""
-                            SELECT plate_number, vehicle_type, vehicle_model, vehicle_color,
-                                   engine_number, chassis_number, owner_name, fir_number, status
-                            FROM stolen_vehicles
-                            WHERE normalized_plate <> ''
-                              AND {ph()} LIKE '%' || normalized_plate || '%'
-                            ORDER BY LENGTH(normalized_plate) DESC
-                            LIMIT 1
-                            """,
-                            (clean_detected,),
+                            commit_database_change(conn)
+                        except Exception:
+                            conn.rollback()
+                            save_status.update(
+                                label="Could not save this scan to the audit log.",
+                                state="error",
+                            )
+                            raise
+                        finally:
+                            conn.close()
+
+                        save_status.update(
+                            label="Scan saved to the audit log.",
+                            state="complete",
                         )
-                        matched_record = cur.fetchone()
-
-                    logged_plate = matched_record[0] if matched_record else detected_text
-                    scan_status = (matched_record[8] or "WANTED") if matched_record else "NOT WANTED"
-                    scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-                    cur.execute(
-                        f"""
-                        INSERT INTO scan_logs (username, plate_number, status, scanned_at)
-                        VALUES ({ph()}, {ph()}, {ph()}, {ph()})
-                        """,
-                        (st.session_state.username, logged_plate, scan_status, scan_time),
-                    )
-                    commit_database_change(conn)
-                    conn.close()
 
                     if matched_record:
                         st.error("🚨 ALERT: STOLEN / WANTED VEHICLE DETECTED!")
@@ -1276,8 +1447,10 @@ with tab_scan:
                         st.write(f"**Status:** {matched_record[8] or 'WANTED'}")
                     else:
                         st.success("✅ Vehicle status clean (not found in wanted registry).")
-                else:
-                    st.warning("No license plate text detected. Try a clearer angle or better lighting.")
+            else:
+                scan_output.warning(
+                    "No license plate text detected. Try a clearer angle or better lighting."
+                )
 
 
 # ------------------------------------------
@@ -1319,17 +1492,38 @@ if st.session_state.role != "ADMIN":
         )
         history_params = tuple(history_params)
         history_page = st.session_state.get("history_page", 0)
+        history_page_loading = bool(st.session_state.pop("history_page_loading", False))
+        history_show_loading = (
+            history_search_submitted
+            or history_page_loading
+            or not st.session_state.get("_history_table_loaded", False)
+        )
+        history_loading_slot = st.empty()
+        if history_show_loading:
+            render_loading_skeleton(
+                history_loading_slot,
+                "Loading your scan history",
+                rows=5,
+            )
         df_history, history_total = fetch_paginated_dataframe(
             history_query,
             history_params,
             history_page,
         )
+        if history_show_loading:
+            history_loading_slot.empty()
+        st.session_state["_history_table_loaded"] = True
 
         if df_history.empty:
             if history_search:
-                st.info("No scan records match that filter.")
+                st.info(
+                    "No scan records match that filter. Try a different plate or status."
+                )
             else:
-                st.info("You have not scanned any vehicles yet.")
+                st.info(
+                    "No scans yet. Open the Scan Vehicle tab to check a plate; "
+                    "completed scans will appear here."
+                )
         else:
             history_metrics = fetch_dataframe(
                 f"""
@@ -1394,31 +1588,41 @@ if st.session_state.role == "ADMIN":
                 else:
                     conn = get_db_connection()
                     cur = conn.cursor()
+                    save_status = None
                     try:
-                        cur.execute(
-                            f"""
-                            INSERT INTO stolen_vehicles
-                            (plate_number, normalized_plate, vehicle_type, vehicle_model, vehicle_color,
-                             engine_number, chassis_number, owner_name, fir_number, status)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
-                            """,
-                            (
-                                clean_plate,
-                                normalize_plate(clean_plate),
-                                vehicle_type,
-                                vehicle_model.strip(),
-                                vehicle_color.strip(),
-                                engine_number.strip(),
-                                chassis_number.strip(),
-                                owner_name.strip(),
-                                fir_number.strip(),
-                                status,
-                            ),
-                        )
-                        commit_database_change(conn)
-                        st.success("Vehicle registered successfully.")
+                        with st.status("Saving wanted vehicle record...", expanded=False) as save_status:
+                            cur.execute(
+                                f"""
+                                INSERT INTO stolen_vehicles
+                                (plate_number, normalized_plate, vehicle_type, vehicle_model, vehicle_color,
+                                 engine_number, chassis_number, owner_name, fir_number, status)
+                                VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                                """,
+                                (
+                                    clean_plate,
+                                    normalize_plate(clean_plate),
+                                    vehicle_type,
+                                    vehicle_model.strip(),
+                                    vehicle_color.strip(),
+                                    engine_number.strip(),
+                                    chassis_number.strip(),
+                                    owner_name.strip(),
+                                    fir_number.strip(),
+                                    status,
+                                ),
+                            )
+                            commit_database_change(conn)
+                            save_status.update(
+                                label="Vehicle registered successfully.",
+                                state="complete",
+                            )
                     except Exception as e:
                         conn.rollback()
+                        if save_status is not None:
+                            save_status.update(
+                                label="Vehicle record was not saved.",
+                                state="error",
+                            )
                         if is_unique_violation(e):
                             st.error("This Plate Number is already registered.")
                         else:
@@ -1462,17 +1666,38 @@ if st.session_state.role == "ADMIN":
             + " ORDER BY id DESC"
         )
         registry_page = st.session_state.get("registry_page", 0)
+        registry_page_loading = bool(st.session_state.pop("registry_page_loading", False))
+        registry_show_loading = (
+            registry_search_submitted
+            or registry_page_loading
+            or not st.session_state.get("_registry_table_loaded", False)
+        )
+        registry_loading_slot = st.empty()
+        if registry_show_loading:
+            render_loading_skeleton(
+                registry_loading_slot,
+                "Loading wanted vehicle records",
+                rows=5,
+            )
         df_vehicles, vehicle_total = fetch_paginated_dataframe(
             registry_query,
             registry_params,
             registry_page,
         )
+        if registry_show_loading:
+            registry_loading_slot.empty()
+        st.session_state["_registry_table_loaded"] = True
 
         if df_vehicles.empty:
             if registry_search:
-                st.info("No registry records match that search.")
+                st.info(
+                    "No registry records match that search. Adjust or clear the filter to see more."
+                )
             else:
-                st.info("No vehicle records found in the registry yet.")
+                st.info(
+                    "The wanted registry is empty. Use the registration form above "
+                    "to add a vehicle."
+                )
         else:
             st.dataframe(df_vehicles, use_container_width=True)
             render_pagination_controls(vehicle_total, "registry_page")
@@ -1530,16 +1755,36 @@ if st.session_state.role == "ADMIN":
             + " ORDER BY id DESC"
         )
         logs_page = st.session_state.get("scan_logs_page", 0)
+        logs_page_loading = bool(st.session_state.pop("scan_logs_page_loading", False))
+        logs_show_loading = (
+            logs_search_submitted
+            or logs_page_loading
+            or not st.session_state.get("_scan_logs_table_loaded", False)
+        )
+        logs_loading_slot = st.empty()
+        if logs_show_loading:
+            render_loading_skeleton(
+                logs_loading_slot,
+                "Loading scan audit logs",
+                rows=5,
+            )
         df_logs, logs_total = fetch_paginated_dataframe(
             logs_query,
             logs_params,
             logs_page,
         )
+        if logs_show_loading:
+            logs_loading_slot.empty()
+        st.session_state["_scan_logs_table_loaded"] = True
         if df_logs.empty:
             if logs_search:
-                st.info("No scan logs match that search.")
+                st.info(
+                    "No scan logs match that search. Try another username, plate, or status."
+                )
             else:
-                st.info("No vehicle scans have been logged yet.")
+                st.info(
+                    "No scans have been logged yet. Completed plate checks will appear here."
+                )
         else:
             st.dataframe(df_logs, use_container_width=True)
             render_pagination_controls(logs_total, "scan_logs_page")
@@ -1617,25 +1862,35 @@ if st.session_state.role == "ADMIN":
                 else:
                     conn = get_db_connection()
                     cur = conn.cursor()
+                    save_status = None
                     try:
-                        cur.execute(
-                            f"""
-                            INSERT INTO users (username, password, role, full_name, belt_number, email)
-                            VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
-                            """,
-                            (
-                                new_user.strip(),
-                                hash_password(new_pass),
-                                new_role,
-                                new_name.strip(),
-                                new_belt.strip(),
-                                new_email.strip().lower(),
-                            ),
-                        )
-                        commit_database_change(conn)
-                        st.success("Staff account created successfully.")
+                        with st.status("Creating staff account...", expanded=False) as save_status:
+                            cur.execute(
+                                f"""
+                                INSERT INTO users (username, password, role, full_name, belt_number, email)
+                                VALUES ({ph()}, {ph()}, {ph()}, {ph()}, {ph()}, {ph()})
+                                """,
+                                (
+                                    new_user.strip(),
+                                    hash_password(new_pass),
+                                    new_role,
+                                    new_name.strip(),
+                                    new_belt.strip(),
+                                    new_email.strip().lower(),
+                                ),
+                            )
+                            commit_database_change(conn)
+                            save_status.update(
+                                label="Staff account created successfully.",
+                                state="complete",
+                            )
                     except Exception as e:
                         conn.rollback()
+                        if save_status is not None:
+                            save_status.update(
+                                label="Staff account was not created.",
+                                state="error",
+                            )
                         if is_unique_violation(e):
                             st.error("This Username or Email already exists.")
                         else:
@@ -1651,6 +1906,8 @@ if st.session_state.role == "ADMIN":
         if not df_users.empty:
             st.dataframe(df_users, use_container_width=True)
             st.markdown("---")
+        else:
+            st.info("No staff accounts are registered yet. Create one using the form above.")
         st.markdown("**✏️ Edit / Update Account Info (Admin & Staff)**")
         if not df_users.empty:
             user_list = df_users["username"].tolist()
@@ -1679,43 +1936,53 @@ if st.session_state.role == "ADMIN":
                     else:
                         conn = get_db_connection()
                         cur = conn.cursor()
+                        save_status = None
                         try:
-                            if edit_pass:
-                                cur.execute(
-                                    f"""
-                                    UPDATE users
-                                    SET full_name = {ph()}, email = {ph()}, belt_number = {ph()},
-                                        role = {ph()}, password = {ph()}
-                                    WHERE id = {ph()}
-                                    """,
-                                    (
-                                        edit_name.strip(),
-                                        edit_email.strip().lower(),
-                                        edit_belt.strip(),
-                                        edit_role,
-                                        hash_password(edit_pass),
-                                        int(selected_row["id"]),
-                                    ),
+                            with st.status("Saving account changes...", expanded=False) as save_status:
+                                if edit_pass:
+                                    cur.execute(
+                                        f"""
+                                        UPDATE users
+                                        SET full_name = {ph()}, email = {ph()}, belt_number = {ph()},
+                                            role = {ph()}, password = {ph()}
+                                        WHERE id = {ph()}
+                                        """,
+                                        (
+                                            edit_name.strip(),
+                                            edit_email.strip().lower(),
+                                            edit_belt.strip(),
+                                            edit_role,
+                                            hash_password(edit_pass),
+                                            int(selected_row["id"]),
+                                        ),
+                                    )
+                                else:
+                                    cur.execute(
+                                        f"""
+                                        UPDATE users
+                                        SET full_name = {ph()}, email = {ph()}, belt_number = {ph()}, role = {ph()}
+                                        WHERE id = {ph()}
+                                        """,
+                                        (
+                                            edit_name.strip(),
+                                            edit_email.strip().lower(),
+                                            edit_belt.strip(),
+                                            edit_role,
+                                            int(selected_row["id"]),
+                                        ),
+                                    )
+                                commit_database_change(conn)
+                                save_status.update(
+                                    label="Account updated successfully.",
+                                    state="complete",
                                 )
-                            else:
-                                cur.execute(
-                                    f"""
-                                    UPDATE users
-                                    SET full_name = {ph()}, email = {ph()}, belt_number = {ph()}, role = {ph()}
-                                    WHERE id = {ph()}
-                                    """,
-                                    (
-                                        edit_name.strip(),
-                                        edit_email.strip().lower(),
-                                        edit_belt.strip(),
-                                        edit_role,
-                                        int(selected_row["id"]),
-                                    ),
-                                )
-                            commit_database_change(conn)
-                            st.success("Account updated successfully.")
                         except Exception as e:
                             conn.rollback()
+                            if save_status is not None:
+                                save_status.update(
+                                    label="Account changes were not saved.",
+                                    state="error",
+                                )
                             if is_unique_violation(e):
                                 st.error("This Email Address is already used by another account.")
                             else:
